@@ -329,23 +329,24 @@ onBeforeUnmount(disposeCharts)
           </div>
         </div>
 
-        <div class="grid" style="margin-top: 12px">
+        <div class="grid result-grid" style="margin-top: 12px">
           <div class="item wide maintain-item">
-            <span class="label11">维护检修情况:</span>
+            <span>维护检修情况:</span>
             <div class="maintain-lines">
               <n-checkbox
                 v-for="opt in MAINTAIN_DISPLAY"
                 :key="opt.key"
                 :checked="isMaintainChecked(opt.key)"
-                disabled
               >
                 {{ maintainLabel(opt) }}
               </n-checkbox>
             </div>
           </div>
-          <div class="item wide"><span class="label">检验结果:</span><span class="value">{{ conclusionText }}</span></div>
+          <div class="item wide result-item"><span class="label">检验结果:</span><span class="value">{{ conclusionText }}</span></div>
           <div class="item"><span class="label">校验员:</span><span class="value">{{ dash(row.inspector) }}</span></div>
           <div class="item"><span class="label">校验日期:</span><span class="value">{{ dash((row.inspectorTime || '').slice(0, 10)) }}</span></div>
+          <div class="item"><span class="label">审核人/校核人:</span><span class="value">{{ dash(row.auditorName) }}</span></div>
+          <div class="item"><span class="label">审核时间/校核时间:</span><span class="value">{{ dash((row.auditTime || '').slice(0, 10)) }}</span></div>
         </div>
 
         <!-- 曲线图：3 条曲线（B 端提交的三次试验抓取数据） -->
@@ -435,9 +436,37 @@ onBeforeUnmount(disposeCharts)
       grid-column: 1 / -1;
     }
 
+    /* 检验结果区：标签统一固定宽度、左对齐，保证上下行对齐 */
+    &.result-grid {
+      .item .label {
+        flex: none;
+        width: 126px;
+        text-align: left;
+        padding-right: 4px;
+      }
+
+      .item .value {
+        flex: 1;
+      }
+    }
+
+    /* 通栏的检验结果：标签靠左、值紧随其后 */
+    &.result-item {
+      .label {
+        flex: none;
+        width: auto;
+        text-align: left;
+        padding-right: 4px;
+      }
+
+      .value {
+        flex: 1;
+      }
+    }
+
     .label {
       flex: none;
-      flex: 1;
+      // flex: 1;
       text-align: right;
       padding-right: 10px;
       color: #888;

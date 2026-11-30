@@ -61,8 +61,8 @@ export const ADMIN_TYPES = ['管理员', '录入人员', '检验人员', '审核
 
 export const TEST_STATUS_OPTIONS = ['合格', '维修后合格', '不合格']
 
-/** 检验单位（固定字典） */
-const EXAM_UNITS = ['武汉翼华技术设备有限公司', '湖北欣瑞祥油品管理有限公司孝感分公司']
+/** 检验单位（固定为当前站点：武汉翼华） */
+const EXAM_UNITS = ['武汉翼华技术设备有限公司']
 
 /* ------------------------------ Store ------------------------------ */
 
@@ -76,7 +76,15 @@ export const useBusinessStore = defineStore('business', {
 
     /* 业务数据（全部来自后端接口） */
     commissions: [],
+    /** 委托单列表总数（服务端分页） */
+    commissionTotal: 0,
+    /** 委托单列表查询条件（服务端分页，跨页面保留上次查询状态） */
+    commissionQuery: { page: 1, limit: 15, code: '', custId: 0, contact: '', status: '', dateStart: '', dateEnd: '' },
     workorders: [],
+    /** 工单列表总数（服务端分页） */
+    workorderTotal: 0,
+    /** 工单列表查询条件（服务端分页，跨页面保留上次查询状态） */
+    workorderQuery: { page: 1, limit: 20, status: '', code: '', orderCode: '', custName: '', manuNo: '', dateStart: '', dateEnd: '', sortField: '', sortOrder: '' },
     valveLibrary: [],
 
     /* 安全阀列表「批量送检」暂存：跳转到现场送检页时预填阀门清单 */
@@ -104,7 +112,11 @@ export const useBusinessStore = defineStore('business', {
       this.$patch({
         units: [],
         commissions: [],
+        commissionTotal: 0,
+        commissionQuery: { page: 1, limit: 15, code: '', custId: 0, contact: '', status: '', dateStart: '', dateEnd: '' },
         workorders: [],
+        workorderTotal: 0,
+        workorderQuery: { page: 1, limit: 20, status: '', code: '', orderCode: '', custName: '', manuNo: '', dateStart: '', dateEnd: '', sortField: '', sortOrder: '' },
         valveLibrary: [],
         stats: { checkedTotal: 0, unchecked: 0, waitTotal: 0, commissionTotal: 0, customerTotal: 0 },
         inspectorRanking: [],
@@ -140,20 +152,51 @@ export const useBusinessStore = defineStore('business', {
         this.sites = []
       }
     },
-    async fetchCommissions() {
+    /**
+     * 拉取委托单列表（服务端分页）
+     * extra 会合并进 commissionQuery 并作为接口参数，不传时沿用上次查询条件
+     */
+    async fetchCommissions(extra = {}) {
+      if (extra && Object.keys(extra).length) Object.assign(this.commissionQuery, extra)
+      const q = this.commissionQuery
       this.loading.commissions = true
       try {
-        const data = await request.get('/commission/list', { page: 1, limit: 1000 })
+        const params = { page: q.page, limit: q.limit }
+        if (q.code) params.code = q.code
+        if (q.custId) params.custId = q.custId
+        if (q.contact) params.contact = q.contact
+        if (q.status) params.status = q.status
+        if (q.dateStart) params.dateStart = q.dateStart
+        if (q.dateEnd) params.dateEnd = q.dateEnd
+        const data = await request.get('/commission/list', params)
         this.commissions = data.list || []
+        this.commissionTotal = data.total || 0
       } finally {
         this.loading.commissions = false
       }
     },
-    async fetchWorkorders() {
+    /**
+     * 拉取工单列表（服务端分页）
+     * extra 会合并进 workorderQuery 并作为接口参数，不传时沿用上次查询条件
+     */
+    async fetchWorkorders(extra = {}) {
+      if (extra && Object.keys(extra).length) Object.assign(this.workorderQuery, extra)
+      const q = this.workorderQuery
       this.loading.workorders = true
       try {
-        const data = await request.get('/workorder/list', { page: 1, limit: 2000 })
+        const params = { page: q.page, limit: q.limit }
+        if (q.status) params.status = q.status
+        if (q.code) params.code = q.code
+        if (q.orderCode) params.orderCode = q.orderCode
+        if (q.custName) params.custName = q.custName
+        if (q.manuNo) params.manuNo = q.manuNo
+        if (q.dateStart) params.dateStart = q.dateStart
+        if (q.dateEnd) params.dateEnd = q.dateEnd
+        if (q.sortField) params.sortField = q.sortField
+        if (q.sortOrder) params.sortOrder = q.sortOrder
+        const data = await request.get('/workorder/list', params)
         this.workorders = data.list || []
+        this.workorderTotal = data.total || 0
       } finally {
         this.loading.workorders = false
       }

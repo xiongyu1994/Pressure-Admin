@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, computed, h, onMounted } from 'vue'
+import { ref, reactive, computed, h, onMounted, watch } from 'vue'
 import { useMessage } from 'naive-ui'
 import { NButton, NSpace, NTag, NPopconfirm } from 'naive-ui'
 import { useBusinessStore, WORKORDER_STATUS } from '@/store/business'
@@ -24,9 +24,68 @@ const props = defineProps({
 const message = useMessage()
 const store = useBusinessStore()
 
-/* 工单相关页面共用本组件：进入页面时只查工单列表这一个接口 */
+/* 工单相关页面共用本组件：进入页面时按当前状态 + 分页参数查工单列表 */
+const pagination = reactive({
+  page: 1,
+  pageSize: 20,
+  itemCount: 0,
+  showSizePicker: true,
+  pageSizes: [15, 20, 30, 60, 100],
+  onChange: (page) => {
+    pagination.page = page
+    doFetch()
+  },
+  onUpdatePageSize: (size) => {
+    pagination.pageSize = size
+    pagination.page = 1
+    doFetch()
+  }
+})
+
+watch(
+  () => store.workorderTotal,
+  (v) => {
+    pagination.itemCount = v
+  }
+)
+
+/** 把筛选条件转成接口参数（服务端过滤） */
+function queryParams() {
+  const p = {
+    status: props.status,
+    page: pagination.page,
+    limit: pagination.pageSize
+  }
+  if (filters.code) p.code = filters.code
+  if (filters.orderCode) p.orderCode = filters.orderCode
+  if (filters.custName) p.custName = filters.custName
+  if (filters.manuNo) p.manuNo = filters.manuNo
+  if (filters.dateRange && filters.dateRange.length === 2) {
+    p.dateStart = fmtDay(filters.dateRange[0])
+    p.dateEnd = fmtDay(filters.dateRange[1])
+  }
+  return p
+}
+
+/** 时间戳 → YYYY-MM-DD（本地时区，避免 toISOString 时区偏移） */
+function fmtDay(ts) {
+  const d = new Date(ts)
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${m}-${day}`
+}
+
+async function doFetch() {
+  try {
+    await store.fetchWorkorders(queryParams())
+  } catch (e) {
+    /* 错误提示由 request 统一处理 */
+  }
+}
+
 onMounted(() => {
-  store.fetchWorkorders().catch(() => {})
+  pagination.page = 1
+  doFetch()
 })
 
 /* ---------------- 筛选 ---------------- */
@@ -38,35 +97,37 @@ const filters = reactive({
   dateRange: null
 })
 
-function doSearch() {
-  // 数据已在 computed 中按 filters 过滤，这里仅提示
+async function doSearch() {
+  pagination.page = 1
+  await doFetch()
   message.success('查询完成')
 }
 
-function resetSearch() {
+async function resetSearch() {
   filters.code = ''
   filters.orderCode = ''
   filters.custName = ''
   filters.manuNo = ''
   filters.dateRange = null
+  pagination.page = 1
+  await doFetch()
 }
 
-const list = computed(() =>
-  store.workorders.filter((w) => {
-    if (w.status !== props.status) return false
-    if (filters.code && !w.code.includes(filters.code)) return false
-    if (filters.orderCode && !w.orderCode.includes(filters.orderCode)) return false
-    if (filters.custName && !w.custName.includes(filters.custName)) return false
-    if (filters.manuNo && !w.manuNo.includes(filters.manuNo)) return false
-    if (filters.dateRange && filters.dateRange.length === 2) {
-      const day = w.createTime.slice(0, 10).replace(/-/g, '')
-      const s = new Date(filters.dateRange[0]).toISOString().slice(0, 10).replace(/-/g, '')
-      const e = new Date(filters.dateRange[1]).toISOString().slice(0, 10).replace(/-/g, '')
-      if (day < s || day > e) return false
-    }
-    return true
-  })
-)
+/** 服务端排序：orderCode / setPress / updateTime / code 后端均支持 */
+function handleSorter(state) {
+  pagination.page = 1
+  if (!state || !state.order || state.order === false) {
+    store.fetchWorkorders({ sortField: '', sortOrder: '', page: 1 }).catch(() => {})
+    return
+  }
+  store.fetchWorkorders({
+    sortField: state.columnKey,
+    sortOrder: state.order === 'ascend' ? 'asc' : 'desc',
+    page: 1
+  }).catch(() => {})
+}
+
+const list = computed(() => store.workorders)
 
 /* ---------------- 列定义 ---------------- */
 /** 可选项（默认隐藏，可从“可选项”中勾选显示） */
@@ -748,13 +809,15 @@ function rowProps(row) {
 
     <n-data-table
       v-model:checked-row-keys="checkedKeys"
+      remote
       :columns="columns"
       :data="list"
       :loading="store.loading.workorders"
       :row-key="(r) => r.id"
       :row-props="rowProps"
       :scroll-x="1600"
-      :pagination="{ pageSize: 20, showSizePicker: true, pageSizes: [15, 30, 60, 100] }"
+      :pagination="pagination"
+      @update:sorter="handleSorter"
       size="small"
     />
 

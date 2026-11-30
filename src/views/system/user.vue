@@ -437,8 +437,11 @@ onBeforeUnmount(stopSignPoll)
                 <img v-if="signPreviewUrl" :src="signPreviewUrl" class="sign-preview" alt="签名" />
                 <span v-else class="sign-empty">暂无签名</span>
               </div>
-              <n-button size="tiny" quaternary type="primary" @click="openSignModal">
+              <!-- <n-button size="tiny" quaternary type="primary" @click="openSignModal">
                 {{ signPreviewUrl ? '重新签名' : '上传签名' }}
+              </n-button> -->
+              <n-button v-if="!signPreviewUrl" size="tiny" quaternary type="primary" @click="openSignModal">
+                上传签名
               </n-button>
             </div>
           </n-form-item-gi>

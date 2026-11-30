@@ -272,6 +272,31 @@ function api_c_task_claim()
     err('仅待检验状态的任务可以领取');
 }
 
+/** POST /c/task/reject {id, reason} 退回任务：检验中 → rejected，记录退回原因（B 端校验退回页可见，可重新提交回待检验） */
+function api_c_task_reject()
+{
+    $cuser = current_cuser();
+    $id = (int) param('id', 0);
+    $reason = trim((string) param('reason', ''));
+    if (!$id) err('缺少参数 id');
+    if ($reason === '') err('请填写退回原因');
+
+    $row = q_one('SELECT id, status, inspector, order_code FROM workorder WHERE id = ? AND is_del = 0', [$id]);
+    if (!$row) err('任务不存在');
+    if ($row['status'] !== 'inspection') err('仅检验中的任务可以退回');
+    // 已被他人领取的任务不允许别人退回
+    if ($row['inspector'] !== '' && $row['inspector'] !== $cuser['name']) {
+        err('该任务由 ' . $row['inspector'] . ' 领取，无权退回');
+    }
+
+    q_update('workorder', [
+        'status'        => 'rejected',
+        'reject_reason' => $reason,
+        'update_time'   => date('Y-m-d H:i:s'),
+    ], 'id = ?', [$id]);
+    ok(['orderCode' => $row['order_code'], 'status' => 'rejected']);
+}
+
 /** POST /c/task/result {id, testStatus, testingPressure1..3, ...} 上传校验结果，进入后台待审核 */
 function api_c_task_result()
 {

@@ -5,18 +5,73 @@ import { NProgress, useMessage } from 'naive-ui'
 import { NButton, NSpace, NTag, NPopconfirm } from 'naive-ui'
 import QRCode from 'qrcode'
 import { useBusinessStore, COMMISSION_STATUS, COMMISSION_STATUS_OPTIONS } from '@/store/business'
-import request from '@/utils/request'
 import { hasPerm } from '@/utils/permission'
 import { printHtml } from '@/utils/print'
 import CommissionDetail from '@/components/commission/CommissionDetail.vue'
+import CommissionAdd from './add.vue'
 
 const router = useRouter()
 const message = useMessage()
 const store = useBusinessStore()
 
 /* 进入本页只查本页需要的接口：委托单列表 + 使用单位下拉 */
+const pagination = reactive({
+  page: 1,
+  pageSize: 15,
+  itemCount: 0,
+  showSizePicker: true,
+  pageSizes: [15, 20, 30, 60, 100],
+  onChange: (page) => {
+    pagination.page = page
+    doFetch()
+  },
+  onUpdatePageSize: (size) => {
+    pagination.pageSize = size
+    pagination.page = 1
+    doFetch()
+  }
+})
+
+watch(
+  () => store.commissionTotal,
+  (v) => {
+    pagination.itemCount = v
+  }
+)
+
+/** 时间戳 → YYYY-MM-DD（本地时区） */
+function fmtDay(ts) {
+  const d = new Date(ts)
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${m}-${day}`
+}
+
+/** 筛选条件转接口参数（服务端过滤） */
+function queryParams() {
+  const p = { page: pagination.page, limit: pagination.pageSize }
+  if (filters.code) p.code = filters.code
+  if (filters.custId) p.custId = filters.custId
+  if (filters.contact) p.contact = filters.contact
+  if (filters.status) p.status = filters.status
+  if (filters.dateRange && filters.dateRange.length === 2) {
+    p.dateStart = fmtDay(filters.dateRange[0])
+    p.dateEnd = fmtDay(filters.dateRange[1])
+  }
+  return p
+}
+
+async function doFetch() {
+  try {
+    await store.fetchCommissions(queryParams())
+  } catch (e) {
+    /* 错误提示由 request 统一处理 */
+  }
+}
+
 onMounted(() => {
-  store.fetchCommissions().catch(() => {})
+  pagination.page = 1
+  doFetch().finally(() => {})
   store.fetchUnits().catch(() => {})
 })
 
@@ -34,29 +89,47 @@ const statusOptions = [
   ...COMMISSION_STATUS_OPTIONS
 ]
 
-function resetSearch() {
+async function doSearch() {
+  pagination.page = 1
+  await doFetch()
+  message.success('查询完成')
+}
+
+async function resetSearch() {
   filters.code = ''
   filters.custId = null
   filters.contact = ''
   filters.status = null
   filters.dateRange = null
+  pagination.page = 1
+  await doFetch()
 }
 
-const list = computed(() =>
-  store.commissions.filter((c) => {
-    if (filters.code && !c.code.includes(filters.code)) return false
-    if (filters.custId && c.custId !== filters.custId) return false
-    if (filters.contact && !c.contact.includes(filters.contact)) return false
-    if (filters.status && c.status !== filters.status) return false
-    if (filters.dateRange && filters.dateRange.length === 2) {
-      const day = c.createTime.slice(0, 10).replace(/-/g, '')
-      const s = new Date(filters.dateRange[0]).toISOString().slice(0, 10).replace(/-/g, '')
-      const e = new Date(filters.dateRange[1]).toISOString().slice(0, 10).replace(/-/g, '')
-      if (day < s || day > e) return false
-    }
-    return true
-  })
-)
+/** 本页内排序（服务端未提供排序参数，仅对当前页数据排序） */
+const sortState = reactive({ key: '', order: '' })
+
+function handleSorter(state) {
+  if (!state || !state.order || state.order === false) {
+    sortState.key = ''
+    sortState.order = ''
+  } else {
+    sortState.key = state.columnKey
+    sortState.order = state.order
+  }
+}
+
+const list = computed(() => {
+  const rows = [...store.commissions]
+  if (sortState.key && sortState.order) {
+    const dir = sortState.order === 'ascend' ? 1 : -1
+    rows.sort((a, b) => {
+      const av = a[sortState.key] ?? ''
+      const bv = b[sortState.key] ?? ''
+      return av > bv ? dir : av < bv ? -dir : 0
+    })
+  }
+  return rows
+})
 
 /* ---------------- 表格 ---------------- */
 const baseColumns = [
@@ -303,6 +376,14 @@ const detailShow = ref(false)
 const detailRow = ref(null)
 const detailMode = ref('view')
 
+/* 弹窗新增（复用现场送检表单，提交成功后关闭弹窗并刷新列表） */
+const addShow = ref(false)
+function onAddSubmitted() {
+  addShow.value = false
+  pagination.page = 1
+  doFetch().catch(() => {})
+}
+
 function viewRow(row) {
   detailRow.value = row
   detailMode.value = 'view'
@@ -467,8 +548,7 @@ async function printCommission(row) {
        <table>
          <tr><th>使用单位</th><td>${row.custName}</td><th>使用单位地址</th><td>${row.address}</td></tr>
          <tr><th>联系人</th><td>${row.client} / ${row.clientTel}</td><th>委托人</th><td>${row.contact} / ${row.contactTel}</td></tr>
-         <tr><th>检验单位</th><td>${row.examName}</td><th>预约取阀时间</th><td>${row.planReceiverTime || '-'}</td></tr>
-         <tr><th>送阀人</th><td>${row.deliverer || '-'}</td><th>送阀时间</th><td>${row.deliveryTime || '-'}</td></tr>
+         <tr><th>检验单位</th><td>${row.examName}</td></tr>
        </table>
        <h2>安全阀清单</h2>
        <table>
@@ -507,133 +587,8 @@ async function confirmReject() {
   }
 }
 
-/* ---------------- 批量导出 ---------------- */
-function exportCommissions() {
-  const rows = list.value
-  const content = rows
-    .map((c) =>
-      [
-        c.code,
-        c.custName,
-        c.address,
-        c.client,
-        c.clientTel,
-        c.contact,
-        c.contactTel,
-        c.examName,
-        COMMISSION_STATUS[c.status].label,
-        c.createTime
-      ].join(',')
-    )
-    .join('\n')
-  const header = '委托单号,使用单位,使用单位地址,单位联系人,单位电话,委托人,委托人电话,检验单位,状态,委托日期\n'
-  const blob = new Blob(['\ufeff' + header + content], { type: 'text/plain;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `委托单列表-${Date.now()}.csv`
-  a.click()
-  URL.revokeObjectURL(url)
-  message.success(`已导出 ${rows.length} 条委托单`)
-}
-
 const unitOptions = computed(() => store.units.map((u) => ({ label: u.name, value: u.id })))
 
-/* ---------------- 待检阀门（所有委托单位下未完成检测的阀门） ---------------- */
-const pendingShow = ref(false)
-const pendingLoading = ref(false)
-const pendingList = ref([])
-const pendingSummary = ref([])
-const pendingTotal = ref(0)
-const pendingFilter = reactive({ custId: null, scope: 'undone', keyword: '' })
-
-const pendingScopeOptions = [
-  { label: '未完成检测（默认）', value: 'undone' },
-  { label: '待审核 + 待检验', value: 'waiting' },
-  { label: '全部阀门', value: 'all' }
-]
-
-async function openPending() {
-  pendingShow.value = true
-  await loadPending()
-}
-
-async function loadPending() {
-  pendingLoading.value = true
-  try {
-    // 数据量小，一次取全量后在前端做单位/关键字过滤
-    const data = await request.get('/commission/pending_valves', {
-      limit: 2000,
-      scope: pendingFilter.scope
-    })
-    pendingList.value = data.list || []
-    pendingSummary.value = data.summary || []
-    pendingTotal.value = data.totalPending || 0
-  } catch (e) {
-    message.error(e.message || '加载待检阀门失败')
-  } finally {
-    pendingLoading.value = false
-  }
-}
-
-const pendingFiltered = computed(() => {
-  const kw = (pendingFilter.keyword || '').trim()
-  return pendingList.value.filter((v) => {
-    if (pendingFilter.custId && v.custId !== pendingFilter.custId) return false
-    if (kw) {
-      const text = `${v.custName || ''}${v.commissionCode || ''}${v.vavleModel || ''}${v.manuNo || ''}${v.orderCode || ''}`
-      if (!text.includes(kw)) return false
-    }
-    return true
-  })
-})
-
-function valveStatusType(s) {
-  const map = {
-    pending: 'warning',
-    wait: 'warning',
-    inspection: 'info',
-    rejected: 'error',
-    print: 'default',
-    done: 'success'
-  }
-  return map[s] || 'default'
-}
-
-const pendingColumns = [
-  {
-    title: '使用单位',
-    key: 'custName',
-    minWidth: 200,
-    ellipsis: { tooltip: true }
-  },
-  { title: '委托单号', key: 'commissionCode', width: 110 },
-  { title: '安全阀型号', key: 'vavleModel', width: 150, ellipsis: { tooltip: true } },
-  { title: '公称通径mm', key: 'diameterNominal', width: 100, align: 'center' },
-  { title: '出厂编号', key: 'manuNo', width: 110 },
-  { title: '工作介质', key: 'workingMedia', width: 100 },
-  { title: '要求整定压力MPa', key: 'setPress', width: 130, align: 'center' },
-  {
-    title: '检验编号',
-    key: 'orderCode',
-    width: 110,
-    render: (row) => row.orderCode || '-'
-  },
-  {
-    title: '阀门状态',
-    key: 'valveStatusText',
-    width: 100,
-    align: 'center',
-    render(row) {
-      return h(
-        NTag,
-        { size: 'small', bordered: false, type: valveStatusType(row.valveStatus) },
-        { default: () => row.valveStatusText }
-      )
-    }
-  },
-  { title: '委托日期', key: 'commissionTime', width: 150 }
-]
 </script>
 
 <template>
@@ -656,92 +611,37 @@ const pendingColumns = [
       </n-form-item>
       <n-form-item>
         <n-space>
-          <n-button type="primary" size="small" @click="message.success('查询完成')">查询</n-button>
+          <n-button type="primary" size="small" @click="doSearch">查询</n-button>
           <n-button size="small" @click="resetSearch">重置</n-button>
-          <n-button size="small" type="primary" v-perm="'commission:list:add'" @click="router.push('/commission/add')">新增</n-button>
-          <n-button size="small" type="warning" v-perm="'commission:list:pending'" @click="openPending">待检阀门</n-button>
-          <n-button size="small" v-perm="'commission:list:export'" @click="exportCommissions">批量导出委托单</n-button>
+          <n-button size="small" type="primary" v-perm="'commission:list:add'" @click="addShow = true">新增</n-button>
         </n-space>
       </n-form-item>
     </n-form>
 
     <n-data-table
+      remote
       :columns="columns"
       :data="list"
       :loading="store.loading.commissions"
+      :row-key="(r) => r.id"
       :scroll-x="tableScrollX"
+      :pagination="pagination"
+      @update:sorter="handleSorter"
       size="small"
-      :pagination="{ pageSize: 15, showSizePicker: true, pageSizes: [15, 30, 60, 100] }"
     />
 
     <CommissionDetail v-model:show="detailShow" :row="detailRow" :mode="detailMode" />
 
-    <!-- 待检阀门（所有委托单位） -->
+    <!-- 新增委托单（复用现场送检表单） -->
     <n-modal
-      v-model:show="pendingShow"
+      v-model:show="addShow"
       preset="card"
-      title="待检阀门汇总"
-      style="width: 1180px"
+      title="新增委托单"
+      style="width: 1180px; max-width: 96vw"
       :bordered="false"
+      :mask-closable="false"
     >
-      <div class="pending-bar">
-        <div class="pending-total">
-          所有委托单位待检阀门共 <b>{{ pendingTotal }}</b> 台
-        </div>
-        <n-space size="small" style="row-gap: 6px">
-          <n-tag
-            v-for="s in pendingSummary"
-            :key="s.custId || s.unitName"
-            size="small"
-            :bordered="false"
-            :type="s.pendingCount > 0 ? 'warning' : 'default'"
-          >
-            {{ s.unitName }}　{{ s.pendingCount }} / {{ s.totalCount }}
-          </n-tag>
-        </n-space>
-      </div>
-
-      <n-form inline :show-feedback="false" label-placement="left" class="filter-bar" style="margin-top: 12px">
-        <n-form-item label="使用单位">
-          <n-select
-            v-model:value="pendingFilter.custId"
-            :options="unitOptions"
-            clearable
-            filterable
-            placeholder="全部"
-            style="width: 210px"
-          />
-        </n-form-item>
-        <n-form-item label="范围">
-          <n-select
-            v-model:value="pendingFilter.scope"
-            :options="pendingScopeOptions"
-            style="width: 180px"
-            @update:value="loadPending"
-          />
-        </n-form-item>
-        <n-form-item label="关键字">
-          <n-input
-            v-model:value="pendingFilter.keyword"
-            placeholder="单位 / 单号 / 型号 / 出厂编号"
-            clearable
-            style="width: 230px"
-          />
-        </n-form-item>
-        <n-form-item>
-          <n-button size="small" @click="loadPending">刷新</n-button>
-        </n-form-item>
-      </n-form>
-
-      <n-data-table
-        :columns="pendingColumns"
-        :data="pendingFiltered"
-        :loading="pendingLoading"
-        size="small"
-        :scroll-x="1800"
-        :row-key="(r) => r.valveId"
-        :pagination="{ pageSize: 15, showSizePicker: true, pageSizes: [15, 30, 60, 100] }"
-      />
+      <CommissionAdd v-if="addShow" modal @submitted="onAddSubmitted" />
     </n-modal>
 
     <!-- 退回 -->
@@ -801,26 +701,6 @@ const pendingColumns = [
 .filter-bar {
   row-gap: 8px;
   margin-bottom: 10px;
-}
-
-.pending-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  background: #f7f9fc;
-  border-radius: 6px;
-
-  .pending-total {
-    font-size: 14px;
-    color: #333;
-
-    b {
-      margin: 0 3px;
-      font-size: 18px;
-      color: #e8890c;
-    }
-  }
 }
 
 .sign-body {

@@ -146,6 +146,7 @@ try {
         'c/task/list'         => ['GET',  false, 'api_c_task_list',   ''],
         'c/task/detail'       => ['GET',  false, 'api_c_task_detail', ''],
         'c/task/claim'        => ['POST', false, 'api_c_task_claim',  ''],
+        'c/task/reject'       => ['POST', false, 'api_c_task_reject', ''],
         'c/task/result'       => ['POST', false, 'api_c_task_result', ''],
         'c/task/done'         => ['GET',  false, 'api_c_task_done',   ''],
         // 历史校验记录（校验记录预览弹窗：默认最近一次 + 按编号/日期查询）

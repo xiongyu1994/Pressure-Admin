@@ -6,6 +6,11 @@ import { NButton, NSpace, NPopconfirm } from 'naive-ui'
 import { useBusinessStore } from '@/store/business'
 import ValveFormModal from '@/components/commission/ValveFormModal.vue'
 import ValvePoolModal from '@/components/commission/ValvePoolModal.vue'
+const props = defineProps({
+  /** 弹窗模式：由送检列表「新增」打开，提交成功后只通知父级关闭并刷新，不做路由跳转 */
+  modal: { type: Boolean, default: false }
+})
+const emit = defineEmits(['submitted'])
 const router = useRouter()
 const message = useMessage()
 const store = useBusinessStore()
@@ -169,7 +174,11 @@ async function handleSubmit() {
       valves: valves.value
     })
     message.success(res?.code ? `委托单 ${res.code} 提交成功，等待手机签名` : '委托单提交成功，等待手机签名')
-    router.push('/commission/list')
+    if (props.modal) {
+      emit('submitted', res)
+    } else {
+      router.push('/commission/list')
+    }
   } catch (e) {
     message.error(e.message || '提交失败')
   } finally {
@@ -225,15 +234,6 @@ const unitOptions = computed(() => store.units.map((u) => ({ label: u.name, valu
           </n-form-item-gi>
           <n-form-item-gi label="检验单位" path="examName">
             <n-select v-model:value="form.examName" :options="store.examUnits.map((v) => ({ label: v, value: v }))" />
-          </n-form-item-gi>
-          <n-form-item-gi label="预约取阀时间">
-            <n-date-picker v-model:value="form.planReceiverTime" type="datetime" style="width: 100%" clearable />
-          </n-form-item-gi>
-          <n-form-item-gi label="送阀人">
-            <n-input v-model:value="form.deliverer" placeholder="请输入" />
-          </n-form-item-gi>
-          <n-form-item-gi label="送阀时间">
-            <n-date-picker v-model:value="form.deliveryTime" type="datetime" style="width: 100%" />
           </n-form-item-gi>
         </n-grid>
       </n-form>
