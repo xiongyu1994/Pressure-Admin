@@ -389,7 +389,7 @@ onBeforeUnmount(stopSignPoll)
       :scroll-x="1400"
       :row-key="(r) => r.id"
       size="small"
-      :pagination="{ pageSize: 15 }"
+      :pagination="{ pageSize: 15, prefix: ({ itemCount }) => `共 ${itemCount} 条` }"
     />
 
     <n-modal

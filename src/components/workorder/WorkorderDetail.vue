@@ -71,7 +71,7 @@ function buildCurve(base, dropAfter = null, dropTo = null) {
       const k = Math.min(1, (i - dropAfter) / 8)
       v = v * (1 - k) + (dropTo ?? 0) * k
     }
-    return +Math.max(0, v).toFixed(3)
+    return +Math.max(0, v).toFixed(2)
   })
 }
 
@@ -109,46 +109,55 @@ function parseCurve(str) {
   return null
 }
 
-function chartOption(data) {
-  const pts = typeof data[0] === 'object' ? data : data.map((v, i) => ({ t: i, p: v }))
-  const times = pts.map((pt) => pt.t)
-  const pressures = pts.map((pt) => pt.p)
+/** 曲线图配置：与 C 端「校验记录预览」完全一致（黑底绿轴红曲线、X 轴=0~记录时长秒、整数秒标签） */
+function chartOption(pressures, dur) {
   const dataMax = Math.max(...pressures, 0.01)
-  const ymax = Math.ceil(dataMax * 1.06 * 100) / 100
+  const yMax = Math.max(Math.ceil(dataMax * 1.3 * 10) / 10, 0.2)
+  const xMax = Number.isFinite(dur) && dur > 0 ? Math.round(dur * 10) / 10 : 10
+  // B 端图表宽度约为 C 端的 2~3 倍：X 轴刻度适当加密（约 10 个时间点），竖网格与标签一一对齐
+  const step = [0.2, 0.5, 1, 2, 5, 10, 20, 30, 60].find((s) => xMax / s <= 12) ?? Math.ceil(xMax / 12)
   return {
-    title: { text: '压力-时间曲线', left: 'center', top: 2, textStyle: { fontSize: 13, fontWeight: 500, color: '#333' } },
-    tooltip: { trigger: 'axis' },
-    grid: { left: 56, right: 24, top: 34, bottom: 36 },
+    backgroundColor: '#000000',
+    grid: { top: 12, right: 14, bottom: 40, left: 56 },
+    // 不展示鼠标悬停提示（含十字指针），曲线为静态展示
+    tooltip: { show: false },
     xAxis: {
-      type: 'category',
+      type: 'value',
+      min: 0,
+      max: xMax,
+      interval: step,
       name: '时间(s)',
       nameLocation: 'middle',
-      nameGap: 24,
-      boundaryGap: false,
-      data: times,
-      axisLabel: { color: '#333', interval: Math.max(0, Math.ceil(pts.length / 9) - 1) },
-      axisLine: { lineStyle: { color: '#333' } },
-      splitLine: { show: true, lineStyle: { color: '#3aa05a' } }
+      nameGap: 20,
+      nameTextStyle: { color: '#00FF00', fontSize: 11 },
+      axisLine: { show: true, lineStyle: { color: '#00FF00', width: 1 } },
+      axisTick: { show: true, inside: true, lineStyle: { color: '#00FF00' } },
+      axisLabel: { color: '#00FF00', fontSize: 10, formatter: (v) => `${Math.round(Number(v))}` },
+      splitLine: { show: true, lineStyle: { color: '#00FF00', opacity: 0.3 } }
     },
     yAxis: {
       type: 'value',
-      max: ymax,
-      interval: ymax / 5,
-      axisLabel: { color: '#333', formatter: (v) => v.toFixed(2) },
-      axisLine: { show: true, lineStyle: { color: '#333' } },
-      splitLine: { lineStyle: { color: '#3aa05a' } },
-      minorTick: { show: true, splitNumber: 5, lineStyle: { color: '#555' } },
-      minorSplitLine: { show: false }
+      min: 0,
+      max: yMax,
+      name: '压力(MPa)',
+      nameLocation: 'middle',
+      nameRotate: 90,
+      nameGap: 38,
+      nameTextStyle: { color: '#00FF00', fontSize: 11 },
+      axisLine: { show: true, lineStyle: { color: '#00FF00', width: 1 } },
+      axisTick: { show: true, inside: true, lineStyle: { color: '#00FF00' } },
+      axisLabel: { color: '#00FF00', fontSize: 10, formatter: (v) => v.toFixed(2) },
+      splitLine: { show: true, lineStyle: { color: '#00FF00', opacity: 0.3 } }
     },
     series: [
       {
-        name: '压力',
+        data: pressures.map((p, i) => [(i / 100) * xMax, p]),
         type: 'line',
         smooth: true,
         symbol: 'none',
-        data: pressures,
-        lineStyle: { color: '#e24b4a', width: 1.5 },
-        itemStyle: { color: '#e24b4a' }
+        connectNulls: false,
+        lineStyle: { color: '#FF0000', width: 2 },
+        itemStyle: { color: '#FF0000' }
       }
     ]
   }
@@ -160,11 +169,12 @@ function renderCharts() {
   for (let n = 1; n <= 3; n++) {
     const el = curveRefs[n - 1].value
     if (!el) continue
-    // 优先使用 B 端提交的三次试验抓取数据，无则按整定压力实测值模拟
+    // 优先使用 C 端存盘的三次试验抓取数据（101 点压力数组 + 记录时长 dur），无则按整定压力实测值模拟
     const real = parseCurve(r.value[`curveData${n}`])
+    const dur = Number(r.value[`curveDuration${n}`])
     if (real) {
       if (!charts[n - 1]) charts[n - 1] = echarts.init(el)
-      charts[n - 1].setOption(chartOption(real))
+      charts[n - 1].setOption(chartOption(real.map((pt) => pt.p), dur))
       continue
     }
     const press = r.value[`testingPressure${n}`]
@@ -172,7 +182,7 @@ function renderCharts() {
       press ?? r.value.setPress ?? row.setPress ?? r.value.tightnessPress ?? row.tightnessPress ?? 1
     )
     if (!charts[n - 1]) charts[n - 1] = echarts.init(el)
-    charts[n - 1].setOption(chartOption(buildCurve(base, 52, 0)))
+    charts[n - 1].setOption(chartOption(buildCurve(base, 52, 0), null))
   }
 }
 
@@ -218,6 +228,7 @@ onBeforeUnmount(disposeCharts)
             </n-icon>
           </div>
         </div>
+        
         <div class="grid">
           <div class="item"><span class="label">设备类型:</span><span class="value">{{ dash(row.equipType) }}</span></div>
           <div class="item"><span class="label">工作介质:</span><span class="value">{{ dash(row.workingMedia) }}</span></div>
@@ -227,7 +238,7 @@ onBeforeUnmount(disposeCharts)
           <template v-if="deviceOpen">
             <div class="item"><span class="label">设备代码:</span><span class="value">{{ dash(row.idNo) }}</span></div>
             <div class="item"><span class="label">设计压力MPa:</span><span class="value">{{ dash(row.designPress) }}</span></div>
-            <div class="item"><span class="label">工作温度℃:</span><span class="value">{{ dash(row.workingTemp) }}</span></div>
+            <div class="item"><span class="label">工作温度℃:</span><span class="value">{{ !row.workingTemp || row.workingTemp === '常温' ? '/' : row.workingTemp }}</span></div>
           </template>
         </div>
       </div>
@@ -352,17 +363,17 @@ onBeforeUnmount(disposeCharts)
         <!-- 曲线图：3 条曲线（B 端提交的三次试验抓取数据） -->
         <div class="curve-item">
           <span class="curve-label">曲线图</span>
-          <div class="curve-charts">
+          <div class="curve-charts" v-if="r.curveData1 && r.curveData2 && r.curveData3">
             <div class="curve-chart-wrap">
-              <div class="curve-tag">第1次</div>
+              <!-- <div class="curve-tag">第1次</div> -->
               <div :ref="curveRefs[0]" class="curve-chart"></div>
             </div>
             <div class="curve-chart-wrap">
-              <div class="curve-tag">第2次</div>
+              <!-- <div class="curve-tag">第2次</div> -->
               <div :ref="curveRefs[1]" class="curve-chart"></div>
             </div>
             <div class="curve-chart-wrap">
-              <div class="curve-tag">第3次</div>
+              <!-- <div class="curve-tag">第3次</div> -->
               <div :ref="curveRefs[2]" class="curve-chart"></div>
             </div>
           </div>
@@ -576,6 +587,7 @@ onBeforeUnmount(disposeCharts)
   .curve-charts {
     flex: 1;
     min-width: 0;
+    // width: 364px;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -599,7 +611,7 @@ onBeforeUnmount(disposeCharts)
 
   .curve-chart {
     width: 100%;
-    height: 200px;
+    height: 400px;
     border: 1px solid #dcdfe6;
     border-radius: 4px;
   }

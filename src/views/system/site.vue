@@ -273,7 +273,7 @@ onMounted(load)
         pageSizes: [15, 30, 50],
         onChange: handlePageChange,
         onUpdatePageSize: handlePageSizeChange,
-        prefix: ({ itemCount }) => `共 ${itemCount} 条  ${pageSize} 条/页`
+        prefix: ({ itemCount }) => `共 ${itemCount} 条`
       }"
     />
 

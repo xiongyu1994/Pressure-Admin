@@ -40,6 +40,12 @@ function current_cuser($required = true)
 
     $user = q_one('SELECT * FROM c_user WHERE login_token = ? AND is_del = 0 AND status = 1', [$token]);
     if ($user && (int) $user['token_expire'] >= time()) {
+        // 滑动续期：token 仍在被使用（每次请求都会走到这里），剩余有效期不足一半就自动续满。
+        // 正常使用的客户端不会因 token 过期收到 401——只有主动退出、长期不操作（超过整段有效期）
+        // 或被其他设备重新登录挤掉线才会失效。
+        if ((int) $user['token_expire'] - time() < C_TOKEN_TTL / 2) {
+            q_update('c_user', ['token_expire' => time() + C_TOKEN_TTL], 'id = ?', [$user['id']]);
+        }
         unset($user['password']);
         return $user;
     }
@@ -52,6 +58,10 @@ function current_cuser($required = true)
         [$token]
     );
     if ($su && (int) $su['c_token_expire'] >= time()) {
+        // 滑动续期：与 c_user 同规则，B 端检验人员账号在 C 端活跃使用也不会因过期掉线
+        if ((int) $su['c_token_expire'] - time() < C_TOKEN_TTL / 2) {
+            q_update('sys_user', ['c_token_expire' => time() + C_TOKEN_TTL], 'id = ?', [$su['id']]);
+        }
         // 归一化成 c_user 的返回结构（B 端账号无设备绑定，device_sn 置空）
         return [
             'id'          => (int) $su['id'],
@@ -272,7 +282,7 @@ function api_c_task_claim()
     err('仅待检验状态的任务可以领取');
 }
 
-/** POST /c/task/reject {id, reason} 退回任务：检验中 → rejected，记录退回原因（B 端校验退回页可见，可重新提交回待检验） */
+/** POST /c/task/reject {id, reason} 退回任务：待检验/检验中 → rejected，记录退回原因（B 端校验退回页可见，可重新提交回待检验） */
 function api_c_task_reject()
 {
     $cuser = current_cuser();
@@ -283,7 +293,7 @@ function api_c_task_reject()
 
     $row = q_one('SELECT id, status, inspector, order_code FROM workorder WHERE id = ? AND is_del = 0', [$id]);
     if (!$row) err('任务不存在');
-    if ($row['status'] !== 'inspection') err('仅检验中的任务可以退回');
+    if (!in_array($row['status'], ['wait', 'inspection'], true)) err('仅「待检验/检验中」状态的任务可以退回');
     // 已被他人领取的任务不允许别人退回
     if ($row['inspector'] !== '' && $row['inspector'] !== $cuser['name']) {
         err('该任务由 ' . $row['inspector'] . ' 领取，无权退回');

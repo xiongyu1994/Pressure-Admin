@@ -286,10 +286,10 @@ export const useBusinessStore = defineStore('business', {
       await request.post('/commission/action', { id, action: 'delete' })
       await this.fetchCommissions()
     },
-    /** 预检流水号默认值（本月已用最大流水号 + 1） */
+    /** 预检流水号信息：{ next: 下一个流水号, lastCode: 已用最大编号 }（全局连续不随月份重置） */
     async fetchNextSerial() {
       const data = await request.get('/commission/next_serial')
-      return data?.next ?? ''
+      return data || {}
     },
     /** 预检通过：录入开抽流水号（后端校验唯一），状态变为「等待检验」 */
     async precheckCommission(id, serialNo) {

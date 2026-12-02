@@ -22,9 +22,8 @@ const statList = computed(() => [
   { label: '总客户数', value: store.stats.customerTotal, icon: PeopleOutline, color: '#18a058' }
 ])
 
-/** 图表筛选下拉：站点（校验人员所属站点），非送检单位 */
-const companyOptions = computed(() => store.sites.map((s) => ({ label: s.name, value: s.name })))
-const company = ref(null)
+/** 图表筛选：固定为当前站点（武汉翼华），不提供下拉切换 */
+const CURRENT_SITE = store.examUnits[0] || '武汉翼华技术设备有限公司'
 
 /* ---------- 校验统计图表（来自 workbench/chart 接口） ---------- */
 const statType = ref('year')
@@ -65,12 +64,12 @@ function buildOption() {
 }
 
 async function refreshChart() {
-  companyName.value = companyOptions.value.find((o) => o.value === company.value)?.label || '总计'
+  companyName.value = CURRENT_SITE
   try {
     await store.fetchChart({
       start: fmtMonth(rangeStart.value),
       end: fmtMonth(rangeEnd.value),
-      site: company.value ? companyName.value : ''
+      site: CURRENT_SITE
     })
   } catch {
     /* 接口异常时保留旧数据 */
@@ -121,10 +120,9 @@ onMounted(() => {
   pieChart = echarts.init(pieRef.value)
   pieChart.setOption(pieOption.value)
   window.addEventListener('resize', handleResize)
-  // 工作台只加载本页需要的接口：统计卡片 + 两个排名 + 站点下拉 + 图表数据
+  // 工作台只加载本页需要的接口：统计卡片 + 两个排名 + 图表数据
   store.fetchStats().catch(() => {})
   store.fetchRanks().catch(() => {})
-  store.fetchSites().catch(() => {})
   refreshChart()
 })
 
@@ -176,26 +174,19 @@ const unitColumns = [
 <template>
   <div class="dashboard">
     <div class="dash-main">
-      <!-- 筛选栏 -->
+      <!-- 筛选栏：固定为当前站点，不提供下拉 -->
       <div class="page-card dash-header">
         <n-tag type="info" :bordered="false">总计</n-tag>
-        <n-select
-          v-model:value="company"
-          :options="companyOptions"
-          filterable
-          clearable
-          placeholder="全部站点"
-          style="width: 280px"
-          size="small"
-          @update:value="refreshChart"
-        />
+        <n-tag :color="{ color: '#33415c', textColor: '#fff', borderColor: '#33415c' }" class="site-tag">
+          {{ CURRENT_SITE }}
+        </n-tag>
       </div>
 
       <!-- 统计卡片 -->
       <div class="stat-grid">
         <div v-for="s in statList" :key="s.label" class="page-card stat-card">
           <div class="sc-icon" :style="{ background: s.color + '1a', color: s.color }">
-            <n-icon :size="28" :component="s.icon" />
+            <n-icon :size="24" :component="s.icon" />
           </div>
           <div>
             <div class="sc-label">{{ s.label }}</div>
@@ -293,12 +284,18 @@ const unitColumns = [
   display: flex;
   align-items: center;
   gap: 10px;
+
+  .site-tag {
+    font-size: 14px;
+    padding: 4px 12px;
+    border-radius: 4px;
+  }
 }
 
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 14px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
 }
 
 .stat-card {
@@ -317,7 +314,7 @@ const unitColumns = [
   }
 
   .sc-label {
-    font-size: 13px;
+    font-size: 12px;
     color: $text-secondary;
   }
 

@@ -6,7 +6,6 @@ import { Search as SearchIcon, Refresh as RefreshIcon, ChevronUpOutline, Chevron
 import request, { API_BASE } from '@/utils/request'
 import { hasPerm } from '@/utils/permission'
 import { COMMISSION_STATUS, COMMISSION_STATUS_OPTIONS } from '@/store/business'
-
 const message = useMessage()
 
 onMounted(() => load())
@@ -17,7 +16,7 @@ const list = ref([])
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
-const sums = reactive({ totalPrice: 0, repairPrice: 0, payableAmount: 0, actualAmount: 0 })
+const sums = reactive({ totalPrice: 0, repairPrice: 0, payableAmount: 0, actualAmount: 0, valveTotal: 0, orderTotal: 0 })
 
 const filter = reactive({
   code: '',
@@ -117,10 +116,6 @@ const columns = [
   { title: '使用单位', key: 'custName', width: 200, ellipsis: { tooltip: true } },
   { title: '使用单位地址', key: 'address', width: 200, ellipsis: { tooltip: true }, render: (r) => fmt(r.address) },
   { title: '单位联系人', key: 'client', width: 100, render: (r) => fmt(r.client) },
-  { title: '委托单位', key: 'applicant', width: 180, ellipsis: { tooltip: true }, render: (r) => fmt(r.applicant) },
-  { title: '委托单位地址', key: 'custAddress', width: 180, ellipsis: { tooltip: true }, render: (r) => fmt(r.custAddress) },
-  { title: '委托单位联系人', key: 'contact', width: 120, render: (r) => fmt(r.contact) },
-  { title: '委托单位电话', key: 'contactTel', width: 130, render: (r) => fmt(r.contactTel) },
   { title: '总校验费', key: 'totalPrice', width: 100, render: (r) => money(r.totalPrice) },
   { title: '总维修费', key: 'repairPrice', width: 100, render: (r) => money(r.repairPrice) },
   { title: '总计', key: 'sumPrice', width: 110, render: (r) => money(Number(r.totalPrice) + Number(r.repairPrice)) },
@@ -329,11 +324,15 @@ function handlePageSizeChange(s) {
 
     <div class="toolbar">
       <div class="sum-view">
-        <span>总校验费合计：<b>¥{{ sums.totalPrice.toFixed(2) }}</b></span>
-        <span>总维修费合计：<b>¥{{ sums.repairPrice.toFixed(2) }}</b></span>
+       
+        <!-- <span>总维修费合计：<b>¥{{ sums.repairPrice.toFixed(2) }}</b></span>
         <span>应开金额合计：<b>¥{{ sums.payableAmount.toFixed(2) }}</b></span>
-        <span>实开金额合计：<b>¥{{ sums.actualAmount.toFixed(2) }}</b></span>
-        <span class="total-tip">共 {{ total }} 单</span>
+        <span>实开金额合计：<b>¥{{ sums.actualAmount.toFixed(2) }}</b></span> -->
+        <span class="total-tip">订单数量<b>{{ sums.orderTotal }}</b>单</span>
+        <span>阀门数量<b>{{ sums.valveTotal }}</b>台</span>
+        <span>实际价格<b>¥{{ sums.totalPrice.toFixed(2) }}</b>元</span>
+
+
       </div>
       <n-button size="small" quaternary title="刷新" @click="load">
         <template #icon><n-icon><RefreshIcon /></n-icon></template>
@@ -356,7 +355,7 @@ function handlePageSizeChange(s) {
         pageSizes: [20, 50, 100],
         onChange: handlePageChange,
         onUpdatePageSize: handlePageSizeChange,
-        prefix: ({ itemCount }) => `${itemCount} 条`
+        prefix: ({ itemCount }) => `共 ${itemCount} 条`
       }"
     />
 
@@ -471,15 +470,16 @@ function handlePageSizeChange(s) {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 10px;
-
+  font-size: 18px;
+  
   .sum-view {
     display: flex;
     gap: 18px;
-    font-size: 13px;
     color: #666;
 
     b {
-      color: #d03050;
+      color: #1E9FFF;
+      margin: 0 4px;
     }
   }
 

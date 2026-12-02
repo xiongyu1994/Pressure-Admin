@@ -10,6 +10,11 @@
 
 let TOKEN = localStorage.getItem('api_token') || ''
 
+/** 实时取 token：模块级变量可能因旧标签页/多窗口脱节，每次请求以 localStorage 为准 */
+function resolveToken() {
+  return TOKEN || localStorage.getItem('api_token') || ''
+}
+
 export function setToken(token) {
   TOKEN = token || ''
   if (token) localStorage.setItem('api_token', token)
@@ -53,11 +58,12 @@ async function request(method, path, params = {}) {
   }
 
   const headers = { 'Content-Type': 'application/json' }
-  if (TOKEN) {
+  const token = resolveToken()
+  if (token) {
     // phpstudy 的 Apache（CGI 模式）会丢弃 Authorization 头，
     // 因此同时通过自定义 Token 头传 token（后端两种方式都支持）
-    headers.Authorization = 'Bearer ' + TOKEN
-    headers.Token = TOKEN
+    headers.Authorization = 'Bearer ' + token
+    headers.Token = token
   }
 
   let res = await fetch(buildUrl(API_BASE + '/', path, queryString), { method, headers, body })

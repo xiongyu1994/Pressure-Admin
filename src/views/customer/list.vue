@@ -116,7 +116,7 @@ async function resetPwd(row) {
       :row-key="(row) => row.id"
       :scroll-x="1800"
       max-height="560"
-      :pagination="{ pageSize: 20, showSizePicker: true, pageSizes: [20, 50, 100] }"
+      :pagination="{ pageSize: 20, showSizePicker: true, pageSizes: [20, 50, 100], prefix: ({ itemCount }) => `共 ${itemCount} 条` }"
     />
   </div>
 </template>

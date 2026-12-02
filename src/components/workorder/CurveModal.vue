@@ -35,25 +35,31 @@ function render() {
   if (!chart) chart = echarts.init(chartRef.value)
   const { second, seal, base } = points.value
   chart.setOption({
-    color: ['#1fc2b4', '#9b7ede'],
+    // 校验台风格：与首页实时曲线一致（黑底、绿色轴线网格、红色曲线）
+    backgroundColor: '#000000',
     tooltip: { trigger: 'axis' },
-    legend: { data: ['整定压力实测', '密封试验压力'], top: 4, textStyle: { fontSize: 12, color: '#606266' } },
+    legend: { data: ['整定压力实测', '密封试验压力'], top: 4, textStyle: { fontSize: 12, color: '#00FF00' } },
     grid: { left: 56, right: 24, top: 44, bottom: 34 },
     xAxis: {
       type: 'category',
       name: '时间/s',
+      nameTextStyle: { color: '#00FF00' },
       data: Array.from({ length: 61 }, (_, i) => i),
-      axisLabel: { color: '#606266' }
+      axisLabel: { color: '#00FF00' },
+      axisLine: { lineStyle: { color: '#00FF00' } },
+      splitLine: { show: true, lineStyle: { color: '#00FF00', opacity: 0.3 } }
     },
     yAxis: {
       type: 'value',
       name: '压力/MPa',
-      axisLabel: { color: '#606266' },
-      splitLine: { lineStyle: { color: '#eef0f4' } }
+      nameTextStyle: { color: '#00FF00' },
+      axisLabel: { color: '#00FF00' },
+      axisLine: { show: true, lineStyle: { color: '#00FF00' } },
+      splitLine: { show: true, lineStyle: { color: '#00FF00', opacity: 0.3 } }
     },
     series: [
-      { name: '整定压力实测', type: 'line', smooth: true, symbol: 'none', data: second },
-      { name: '密封试验压力', type: 'line', smooth: true, symbol: 'none', data: seal },
+      { name: '整定压力实测', type: 'line', smooth: true, symbol: 'none', data: second, lineStyle: { color: '#FF0000', width: 2 }, itemStyle: { color: '#FF0000' } },
+      { name: '密封试验压力', type: 'line', smooth: true, symbol: 'none', data: seal, lineStyle: { color: '#00FFFF', width: 2 }, itemStyle: { color: '#00FFFF' } },
       {
         name: '要求整定压力',
         type: 'line',

@@ -32,7 +32,7 @@ function emptyForm() {
     tagNo: '',
     idNo: '',
     designPress: null,
-    workingTemp: '常温',
+    workingTemp: '',
     protectedEquipType: '压力容器',
     vavleModel: '',
     manufacturer: '',
@@ -90,7 +90,7 @@ function fill(v) {
     tagNo: v.tagNo || '',
     idNo: v.idNo || '',
     designPress: num(v.designPress),
-    workingTemp: v.workingTemp || '常温',
+    workingTemp: v.workingTemp || '',
     protectedEquipType: v.protectedEquipType || '压力容器',
     vavleModel: v.vavleModel || '',
     manufacturer: v.manufacturer || '',
@@ -255,7 +255,7 @@ defineExpose({ init, reset: () => Object.assign(form, emptyForm()) })
         <n-input-number v-model:value="form.pressClassRangeMax" style="width: 100%" :step="0.1" />
       </n-form-item-gi>
       <n-form-item-gi label="工作温度">
-        <n-input v-model:value="form.workingTemp" placeholder="如 常温 / 180℃" />
+        <n-input v-model:value="form.workingTemp" placeholder="如 180℃（不填显示 /）" />
       </n-form-item-gi>
       <n-form-item-gi label="安装位置">
         <n-input v-model:value="form.tagNo" placeholder="请输入" />

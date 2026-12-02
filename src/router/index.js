@@ -304,6 +304,22 @@ export const asyncRoutes = [
             { perm: 'system:menu:delete', label: '删除菜单' }
           ]
         }
+      },
+      {
+        path: '/system/feeRule',
+        name: 'SystemFeeRule',
+        component: () => import('@/views/system/feeRule.vue'),
+        meta: {
+          title: '收费标准管理',
+          icon: 'CashOutline',
+          permission: 'system:feeRule',
+          buttons: [
+            { perm: 'system:feeRule:add', label: '新增收费标准' },
+            { perm: 'system:feeRule:edit', label: '编辑收费标准' },
+            { perm: 'system:feeRule:delete', label: '删除收费标准' },
+            { perm: 'system:feeRule:status', label: '收费标准启停' }
+          ]
+        }
       }
     ]
   }

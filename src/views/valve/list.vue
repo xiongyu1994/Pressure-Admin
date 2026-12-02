@@ -375,7 +375,7 @@ async function onFileChange(e) {
       v-model:checked-row-keys="checkedKeys"
       :scroll-x="1340"
       max-height="560"
-      :pagination="{ page, pageSize, itemCount: total, showSizePicker: true, pageSizes: [20, 50, 100], onChange: onPageChange, onUpdatePageSize: onPageSizeChange }"
+      :pagination="{ page, pageSize, itemCount: total, showSizePicker: true, pageSizes: [20, 50, 100], prefix: ({ itemCount }) => `共 ${itemCount} 条`, onChange: onPageChange, onUpdatePageSize: onPageSizeChange }"
     />
 
     <ValveFormModal v-model:show="formShow" :valve="editing" :submit-perm="editing ? 'valve:list:edit' : 'valve:add:save'" @confirm="handleConfirm" />

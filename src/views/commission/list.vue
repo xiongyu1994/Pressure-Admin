@@ -6,7 +6,8 @@ import { NButton, NSpace, NTag, NPopconfirm } from 'naive-ui'
 import QRCode from 'qrcode'
 import { useBusinessStore, COMMISSION_STATUS, COMMISSION_STATUS_OPTIONS } from '@/store/business'
 import { hasPerm } from '@/utils/permission'
-import { printHtml } from '@/utils/print'
+import { printPdfUrl } from '@/utils/print'
+import { API_BASE } from '@/utils/request'
 import CommissionDetail from '@/components/commission/CommissionDetail.vue'
 import CommissionAdd from './add.vue'
 
@@ -21,6 +22,7 @@ const pagination = reactive({
   itemCount: 0,
   showSizePicker: true,
   pageSizes: [15, 20, 30, 60, 100],
+  prefix: ({ itemCount }) => `共 ${itemCount} 条`,
   onChange: (page) => {
     pagination.page = page
     doFetch()
@@ -61,12 +63,22 @@ function queryParams() {
   return p
 }
 
+/* 搜索区下方提示：编号已用至上次的校验编号（如 202611123） */
+const lastUsedCode = ref('')
+function loadLastUsedCode() {
+  store.fetchNextSerial().then((info) => {
+    if (info.lastCode) lastUsedCode.value = info.lastCode
+  }).catch(() => {})
+}
+
 async function doFetch() {
   try {
     await store.fetchCommissions(queryParams())
   } catch (e) {
     /* 错误提示由 request 统一处理 */
   }
+  // 每次列表刷新（新增/查询/重置/分页/排序）同步刷新「编号已用至」提示
+  loadLastUsedCode()
 }
 
 onMounted(() => {
@@ -491,11 +503,12 @@ function openPrecheck(row) {
   precheckRowData.value = row
   serialNo.value = ''
   precheckShow.value = true
-  // 默认填充：本月已用最大流水号 + 1
+  // 默认填充：全部历史已用最大流水号 + 1（全局连续，不随月份/年份重置）
   store
     .fetchNextSerial()
-    .then((next) => {
-      if (next && precheckShow.value) serialNo.value = String(next)
+    .then((info) => {
+      if (info.lastCode) lastUsedCode.value = info.lastCode
+      if (info.next && precheckShow.value) serialNo.value = String(info.next)
     })
     .catch(() => {})
 }
@@ -515,6 +528,8 @@ async function confirmPrecheck() {
     const end = res?.checkCodeEnd || ''
     const codeText = start && start !== end ? `${start} - ${end}` : start || ''
     message.success(`委托单「${row.code}」预检通过，已进入待检验${codeText ? `，校验编号 ${codeText}` : ''}`)
+    // 预检生成了新校验编号，立即刷新「编号已用至」提示
+    loadLastUsedCode()
   } catch (e) {
     // 流水号重复 / 未完成签名等后端校验失败在此提示
     message.error(e.message || '提交失败')
@@ -532,33 +547,58 @@ async function payRow(row) {
   }
 }
 
-async function printCommission(row) {
+/* ---------------- 打印委托单：确认弹窗（打印走模板 PDF，下载填充后的 xlsx） ---------------- */
+const printShow = ref(false)
+const printRow = ref(null)
+const printLoading = ref(false)
+
+function printCommission(row) {
+  printRow.value = row
+  printShow.value = true
+}
+
+/** 打印：后端用模板管理里的委托单模板填充后转 PDF，调起打印 */
+async function confirmPrintCommission() {
+  const row = printRow.value
+  if (!row || printLoading.value) return
+  printLoading.value = true
   try {
-    const detail = await store.fetchCommissionDetail(row.id)
-    const valveRows = (detail.valves || [])
-      .map(
-        (v, i) =>
-          `<tr><td>${i + 1}</td><td>${v.vavleModel}</td><td>${v.diameterNominal}</td><td>${v.manuNo}</td><td>${v.workingPress}</td><td>${v.setPress}</td><td>${v.tagNo || '-'}</td><td>${v.workingMedia}</td></tr>`
-      )
-      .join('')
-    printHtml(
-      '委托单',
-      `<h1>安全阀校验委托单</h1>
-       <div class="meta">委托单号：${row.code}</div>
-       <table>
-         <tr><th>使用单位</th><td>${row.custName}</td><th>使用单位地址</th><td>${row.address}</td></tr>
-         <tr><th>联系人</th><td>${row.client} / ${row.clientTel}</td><th>委托人</th><td>${row.contact} / ${row.contactTel}</td></tr>
-         <tr><th>检验单位</th><td>${row.examName}</td></tr>
-       </table>
-       <h2>安全阀清单</h2>
-       <table>
-         <tr><th>#</th><th>安全阀型号</th><th>公称通径mm</th><th>出厂编号</th><th>工作压力MPa</th><th>要求整定压力MPa</th><th>安装位置</th><th>工作介质</th></tr>
-         ${valveRows}
-       </table>
-       <div class="stamp"><span>委托单位（章）：</span><span>日期：${(row.createTime || '').slice(0, 10)}</span></div>`
-    )
+    await printPdfUrl(`${API_BASE}/commission_docx.php?id=${row.id}&fmt=pdf`, `安全阀校验委托单_${row.code}`)
+    printShow.value = false
   } catch (e) {
-    message.error(e.message || '获取委托单详情失败')
+    message.error(e.message || '打印失败')
+  } finally {
+    printLoading.value = false
+  }
+}
+
+/** 下载：模板管理里的委托单模板填充字段后导出 xlsx */
+async function downloadCommissionXlsx() {
+  const row = printRow.value
+  if (!row || printLoading.value) return
+  printLoading.value = true
+  try {
+    const url = `${API_BASE}/commission_docx.php?id=${row.id}`
+    const res = await fetch(url)
+    const ct = res.headers.get('content-type') || ''
+    if (!res.ok || !ct.includes('spreadsheetml')) {
+      throw new Error('委托单生成失败，请检查模板管理中的委托单模板')
+    }
+    const blob = await res.blob()
+    const objectUrl = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = objectUrl
+    a.download = `安全阀校验委托单_${row.code}.xlsx`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 2000)
+    message.success(`已下载「${row.code}」委托单`)
+    printShow.value = false
+  } catch (e) {
+    message.error(e.message || '下载失败')
+  } finally {
+    printLoading.value = false
   }
 }
 
@@ -618,6 +658,8 @@ const unitOptions = computed(() => store.units.map((u) => ({ label: u.name, valu
       </n-form-item>
     </n-form>
 
+    <div v-if="lastUsedCode" class="serial-hint">编号已用至 <span>{{ lastUsedCode }}</span></div>
+
     <n-data-table
       remote
       :columns="columns"
@@ -642,6 +684,20 @@ const unitOptions = computed(() => store.units.map((u) => ({ label: u.name, valu
       :mask-closable="false"
     >
       <CommissionAdd v-if="addShow" modal @submitted="onAddSubmitted" />
+    </n-modal>
+
+    <!-- 打印委托单：确认弹窗（与校验记录同款） -->
+    <n-modal v-model:show="printShow" preset="card" title="信息" style="width: 380px">
+      <div class="print-confirm">
+        <p class="print-confirm-text">确认打印委托单吗?</p>
+        <p class="print-confirm-sub" v-if="printRow">委托单号：{{ printRow.code }}</p>
+      </div>
+      <template #footer>
+        <div style="display: flex; justify-content: flex-end; gap: 10px">
+          <n-button type="primary" :disabled="printLoading" @click="confirmPrintCommission">打印</n-button>
+          <n-button :loading="printLoading" @click="downloadCommissionXlsx">下载</n-button>
+        </div>
+      </template>
     </n-modal>
 
     <!-- 退回 -->
@@ -701,6 +757,31 @@ const unitOptions = computed(() => store.units.map((u) => ({ label: u.name, valu
 .filter-bar {
   row-gap: 8px;
   margin-bottom: 10px;
+}
+
+.serial-hint {
+  margin: -2px 0 10px;
+  font-size: 14px;
+  span {
+    margin:0 4px;
+    font-size: 16px;
+    color: #1E9FFF;
+  }
+}
+
+/* 打印委托单确认弹窗 */
+.print-confirm {
+  .print-confirm-text {
+    margin: 4px 0 6px;
+    font-size: 14px;
+    color: #333;
+  }
+
+  .print-confirm-sub {
+    margin: 0;
+    font-size: 12px;
+    color: #999;
+  }
 }
 
 .sign-body {

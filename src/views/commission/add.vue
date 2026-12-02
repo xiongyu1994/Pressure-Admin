@@ -69,10 +69,15 @@ const valveColumns = [
   {
     title: '操作',
     key: 'actions',
-    width: 130,
+    width: 180,
     render(_, i) {
       return h(NSpace, { size: 4 }, {
         default: () => [
+          h(
+            NButton,
+            { size: 'tiny', type: 'primary', quaternary: true, onClick: () => editValve(i) },
+            { default: () => '编辑' }
+          ),
           h(
             NButton,
             { size: 'tiny', type: 'primary', quaternary: true, onClick: () => copyValve(i) },
@@ -144,6 +149,29 @@ function copyValve(i) {
   // 复制 = 再复制一条数据：去掉 libId，委托单提交时后端会为副本生成新的安全阀库记录
   const { libId: _lib, ...rest } = valves.value[i]
   valves.value.splice(i + 1, 0, rest)
+}
+
+/* 安全阀清单行编辑：回填当前行到独立的表单弹窗，保存后原位替换 */
+const editValveShow = ref(false)
+const editingValve = ref(null)
+const editingIndex = ref(-1)
+
+function editValve(i) {
+  editingIndex.value = i
+  // 清单行来自阀门池/新增，均带 libId；ValveForm 以 id 判定编辑模式，用 libId 作为 id 触发回填
+  const row = valves.value[i]
+  editingValve.value = { ...row, id: row.libId || row.id }
+  editValveShow.value = true
+}
+
+function onEditValveConfirm(payload) {
+  if (editingIndex.value >= 0 && valves.value[editingIndex.value]) {
+    const libId = valves.value[editingIndex.value].libId
+    valves.value[editingIndex.value] = { ...payload, libId }
+  }
+  editValveShow.value = false
+  editingValve.value = null
+  editingIndex.value = -1
 }
 
 function removeValve(i) {
@@ -261,6 +289,13 @@ const unitOptions = computed(() => store.units.map((u) => ({ label: u.name, valu
 
     <ValvePoolModal v-model:show="pickerShow" @confirm="addFromLibrary" @copy="addFromLibrary" />
     <ValveFormModal v-model:show="valveFormShow" submit-perm="commission:add:valve" @confirm="addNewValves" />
+    <!-- 安全阀清单行编辑：传 valve 进入回填模式，保存后原位替换该行 -->
+    <ValveFormModal
+      v-model:show="editValveShow"
+      :valve="editingValve"
+      submit-perm="commission:add:valve"
+      @confirm="onEditValveConfirm"
+    />
   </div>
 </template>
 

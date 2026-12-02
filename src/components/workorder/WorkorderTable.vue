@@ -1,10 +1,10 @@
 <script setup>
 import { ref, reactive, computed, h, onMounted, watch } from 'vue'
-import { useMessage } from 'naive-ui'
+import { useMessage, useDialog } from 'naive-ui'
 import { NButton, NSpace, NTag, NPopconfirm } from 'naive-ui'
 import { useBusinessStore, WORKORDER_STATUS } from '@/store/business'
 import { hasPerm } from '@/utils/permission'
-import { printHtml, printPdfUrls, downloadTxt } from '@/utils/print'
+import { printPdfUrls, downloadTxt, printPdfUrl} from '@/utils/print'
 import { API_BASE } from '@/utils/request'
 import SubmitResultModal from './SubmitResultModal.vue'
 import BatchSubmitResultModal from './BatchSubmitResultModal.vue'
@@ -22,6 +22,7 @@ const props = defineProps({
 })
 
 const message = useMessage()
+const dialog = useDialog()
 const store = useBusinessStore()
 
 /* 工单相关页面共用本组件：进入页面时按当前状态 + 分页参数查工单列表 */
@@ -31,6 +32,7 @@ const pagination = reactive({
   itemCount: 0,
   showSizePicker: true,
   pageSizes: [15, 20, 30, 60, 100],
+  prefix: ({ itemCount }) => `共 ${itemCount} 条`,
   onChange: (page) => {
     pagination.page = page
     doFetch()
@@ -645,18 +647,52 @@ async function batchPrintRecord() {
   }
 }
 
+/* ---------------- 打印台账：勾选工单 → 确认弹窗 → 下载模板填充后的 xlsx 到本地 ---------------- */
+const ledgerLoading = ref(false)
+
 function printLedger() {
-  const rows = list.value
-  const trs = rows
-    .map(
-      (w) =>
-        `<tr><td>${w.orderCode}</td><td>${w.custName}</td><td>${w.vavleModel}</td><td>${w.manuNo}</td><td>${w.setPress}</td><td>${w.result?.testStatus || '-'}</td><td>${w.inspector || '-'}</td><td>${(w.inspectorTime || '').slice(0, 10)}</td></tr>`
-    )
-    .join('')
-  printHtml(
-    '校验台账',
-    `<h1>安全阀校验台账</h1><table><tr><th>检验编号</th><th>使用单位</th><th>安全阀型号</th><th>出厂编号</th><th>要求整定压力MPa</th><th>校验结果</th><th>校验员</th><th>校验日期</th></tr>${trs}</table>`
-  )
+  const rows = list.value.filter((w) => checkedKeys.value.includes(w.id))
+  if (!rows.length) {
+    message.warning('请先勾选需要打印台账的工单')
+    return
+  }
+  // 与参考视频一致：点击后先弹确认框，确定才执行下载
+  dialog.info({
+    title: '信息',
+    content: '确认要下载台账吗？',
+    positiveText: '确定',
+    negativeText: '取消',
+    onPositiveClick: () => downloadLedger(rows)
+  })
+}
+
+async function downloadLedger(rows) {
+  if (ledgerLoading.value) return
+  ledgerLoading.value = true
+  try {
+    const res = await fetch(`${API_BASE}/ledger.php?ids=${rows.map((r) => r.id).join(',')}`)
+    const ct = res.headers.get('content-type') || ''
+    if (!res.ok || !ct.includes('spreadsheetml')) {
+      throw new Error('台账生成失败，请检查模板管理中的台账模板')
+    }
+    const blob = await res.blob()
+    const objectUrl = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = objectUrl
+    // 文件名与参考视频一致：台账 + 年月日（如 台账261201.xlsx）
+    const d = new Date()
+    const ymd = String(d.getFullYear()).slice(-2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0')
+    a.download = `台账${ymd}.xlsx`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 2000)
+    message.success('成功')
+  } catch (e) {
+    message.error(e.message || '台账下载失败')
+  } finally {
+    ledgerLoading.value = false
+  }
 }
 
 // 打标导出：内容与 C 端一键打标（PreviewModal.buildMarkCsvLine）完全一致，
@@ -801,7 +837,7 @@ function rowProps(row) {
       <n-space>
         <n-button size="small" type="primary" :loading="batchPrintLoading" v-perm="printPerm()" @click="batchPrintReport">批量打印校验报告</n-button>
         <n-button size="small" type="primary" :loading="batchPrintLoading" v-perm="printPerm()" @click="batchPrintRecord">批量打印校验记录</n-button>
-        <n-button size="small" v-perm="printPerm()" @click="printLedger">打印台账</n-button>
+        <n-button size="small" :loading="ledgerLoading" v-perm="printPerm()" @click="printLedger">打印台账</n-button>
         <n-button size="small" v-perm="exportPerm()" @click="exportMark">导出打标记录-txt</n-button>
       </n-space>
       <span class="selected-tip">已选 {{ checkedKeys.length }} 条</span>
