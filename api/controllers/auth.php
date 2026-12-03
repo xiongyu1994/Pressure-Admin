@@ -18,6 +18,8 @@ function api_login()
         err('账号已被停用，请联系管理员');
     }
 
+    // 单点登录：每次登录生成新 token 覆盖旧的，旧 token 立即失效，
+    // 同一账号在其它浏览器/设备上的旧会话下次请求会 401，前端自动跳登录页（被挤下线）。
     $token = generate_token();
     q_update('sys_user', [
         'login_token'  => $token,

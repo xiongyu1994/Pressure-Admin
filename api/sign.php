@@ -117,6 +117,7 @@ $pageTip    = $isUserPage ? '请在下方白板区域内手写签名，签名将
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title><?php echo $pageTitle; ?></title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #f5f6f8; color: #333; }
@@ -178,7 +179,7 @@ function fit() {
   canvas.height = h * dpr;
   canvas.style.height = h + 'px';
   ctx.scale(dpr, dpr);
-  ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#1a1a1a';
+  ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#1a1a1a';
   if (old) {
     var img = new Image();
     img.onload = function () { ctx.drawImage(img, 0, 0, w, h); };

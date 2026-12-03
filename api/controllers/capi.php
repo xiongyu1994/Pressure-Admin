@@ -411,17 +411,19 @@ function api_c_task_done()
 }
 
 /**
- * GET /c/history/list?orderCode=&dateStart=&dateEnd=&limit=
+ * GET /c/history/list?orderCode=&custName=&dateStart=&dateEnd=&page=&limit=
  * 历史校验记录（「校验记录预览」弹窗用）：只取已出结果（workorder_result 有记录）的工单，
  * 按校验时间倒序 —— 调用方默认取第一条即「最近一次校验记录」。
  * dateStart/dateEnd 按校验日期（workorder.inspector_time，缺省回退结果提交时间）过滤，格式 Y-m-d。
- * 返回 { list: [ { id, orderCode, inspectorTime, 设备信息…, curves:[{no,peak,points}] } ], total }
+ * custName 按使用单位模糊过滤（下拉远程搜索）；orderCode 按校验编号模糊过滤。
+ * page/limit 分页（page 从 1 开始），total 为过滤后的真实总数，供下拉判断「加载更多」。
+ * 返回 { list: [ { id, orderCode, inspectorTime, 设备信息…, curves:[{no,peak,points}] } ], total, page, limit }
  */
 function api_c_history_list()
 {
     current_cuser();
 
-    $limit = (int) param('limit', 20);
+    [$page, $limit, $offset] = page_params();
     if ($limit < 1) $limit = 20;
     if ($limit > 100) $limit = 100;
 
@@ -432,6 +434,21 @@ function api_c_history_list()
     if ($orderCode !== '') {
         $where .= ' AND w.order_code LIKE ?';
         $params[] = "%$orderCode%";
+    }
+
+    // 使用单位模糊过滤
+    $custName = trim((string) param('custName', ''));
+    if ($custName !== '') {
+        $where .= ' AND w.cust_name LIKE ?';
+        $params[] = "%$custName%";
+    }
+
+    // 下拉远程搜索关键字：校验编号 OR 使用单位（任一命中即可）
+    $keyword = trim((string) param('keyword', ''));
+    if ($keyword !== '') {
+        $where .= ' AND (w.order_code LIKE ? OR w.cust_name LIKE ?)';
+        $params[] = "%$keyword%";
+        $params[] = "%$keyword%";
     }
 
     $dateStart = trim((string) param('dateStart', ''));
@@ -445,8 +462,14 @@ function api_c_history_list()
         $params[] = $dateEnd . ' 23:59:59';
     }
 
+    // 真实总数（分页用）：基于同一套 JOIN/WHERE，统计满足过滤条件的工单数
+    $total = (int) q_scalar(
+        'SELECT COUNT(*) FROM workorder w LEFT JOIN workorder_result r ON r.workorder_id = w.id ' . "WHERE $where",
+        $params
+    );
+
     $rows = q_all(
-        workorder_select_sql() . "WHERE $where ORDER BY COALESCE(w.inspector_time, r.create_time) DESC, w.id DESC LIMIT $limit",
+        workorder_select_sql() . "WHERE $where ORDER BY COALESCE(w.inspector_time, r.create_time) DESC, w.id DESC LIMIT $limit OFFSET $offset",
         $params
     );
 
@@ -503,5 +526,5 @@ function api_c_history_list()
         ];
     }
 
-    ok(['list' => $list, 'total' => count($list)]);
+    ok(page_data($list, $total, $page, $limit));
 }

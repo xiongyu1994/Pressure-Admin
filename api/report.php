@@ -32,16 +32,43 @@ if (!defined('PHP_CLI_PATH')) {
 
 /* ============================ 工具函数 ============================ */
 
+/** favicon 链接（本目录自包含，与 B 端「安全阀校验管理平台」同一份图标） */
+const FAVICON_LINKS =
+    '<link rel="icon" type="image/svg+xml" href="favicon.svg">'
+    . '<link rel="icon" type="image/png" href="favicon.png">';
+
 /** HTML 错误页（扫码页给浏览器看，不用 JSON） */
 function html_error($msg)
 {
     header('Content-Type: text/html; charset=utf-8');
     echo '<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>校验报告</title>'
+        . FAVICON_LINKS
         . '<meta name="viewport" content="width=device-width,initial-scale=1">'
         . '<style>body{font-family:sans-serif;background:#f5f6f8;display:flex;justify-content:center;align-items:center;height:100vh;margin:0}'
         . '.box{background:#fff;padding:40px 48px;border-radius:10px;box-shadow:0 4px 20px rgba(0,0,0,.08);text-align:center;color:#555}'
         . 'h2{margin:0 0 12px;color:#d03050;font-size:18px}p{margin:0;font-size:14px}</style></head>'
         . '<body><div class="box"><h2>无法查看报告</h2><p>' . htmlspecialchars($msg) . '</p></div></body></html>';
+    exit;
+}
+
+/**
+ * 桌面浏览器预览：输出 HTML 包装页（全屏 iframe 内嵌 PDF）。
+ * 直接输出 application/pdf 时由浏览器内置 PDF 查看器渲染，标签页图标无法自定义；
+ * 包装页引用本目录 favicon（与 B 端一致），标题同 B 端报告名。
+ */
+function output_pdf_frame($pdfUrl)
+{
+    header('Content-Type: text/html; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo '<!doctype html><html lang="zh"><head><meta charset="utf-8">'
+        . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        . '<title>武汉翼华校验报告</title>'
+        . FAVICON_LINKS
+        . '<style>html,body{margin:0;padding:0;height:100%;background:#525659}'
+        . 'iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style>'
+        . '</head><body>'
+        . '<iframe src="' . htmlspecialchars($pdfUrl) . '" title="武汉翼华校验报告"></iframe>'
+        . '</body></html>';
     exit;
 }
 
@@ -85,8 +112,8 @@ define('WORKER_TASK', 'InspectionPdfWorker');   // PDF 转换计划任务名（w
 function build_field_map($wo, $res, $qrUrl)
 {
     $status = isset($res['test_status']) ? $res['test_status'] : '';
-    $statusText = $status === '合格' ? '该安全阀经校验合格'
-        : ($status === '不合格' ? '该安全阀经校验不合格，不能投入使用。' : '');
+    // 检验结论直接展示短标签（合格 / 维修后合格 / 不合格），与 B/C 端查看口径一致
+    $statusText = in_array($status, ['合格', '维修后合格', '不合格'], true) ? $status : '';
 
     $insTime = !empty($wo['inspector_time']) ? $wo['inspector_time'] : (!empty($res['create_time']) ? $res['create_time'] : '');
     $period = max(1, (int) ($wo['period_years'] ?: 1));
@@ -304,6 +331,18 @@ function ensure_worker_task()
 /* ============================ 入口 ============================ */
 
 /**
+ * 报告构建版本时间：取 report.php 自身与模板的修改时间。
+ * 一旦生成逻辑/模板更新（如检验结论由长句改短标签），旧缓存视为过期自动重建，
+ * 避免用户看到的报告仍是代码改动前生成的旧内容。
+ */
+function report_build_time()
+{
+    $t = @filemtime(__FILE__) ?: 0;
+    $tpl = @filemtime(TPL_REPORT) ?: 0;
+    return max($t, $tpl);
+}
+
+/**
  * 报告存储路径：按校验年月分目录 uploads/report/{YYYYMM}/{编号}.pdf。
  * 月份取校验时间（缺失回退结果提交时间）；报告生成后永久留存、系统不做任何自动删除，
  * 磁盘按 ~0.23MB/份 估算，两年 10 万份约 23GB，按月目录便于整月归档/备份。
@@ -363,7 +402,7 @@ $insTime = $wo['inspector_time'] ?: ($res['create_time'] ?? '');
 if (isset($_GET['fmt']) && $_GET['fmt'] === 'docx') {
     $docxPath = report_docx_path($code, $insTime);
     @mkdir(dirname($docxPath), 0777, true);
-    $latestData = max(strtotime($wo['update_time'] ?: '0'), strtotime($res['create_time'] ?: '0'));
+    $latestData = max(strtotime($wo['update_time'] ?: '0'), strtotime($res['create_time'] ?: '0'), report_build_time());
 
     // 缓存命中（文件存在且不比数据旧）直接输出，否则按模板现场生成
     if (!is_file($docxPath) || filemtime($docxPath) < $latestData) {
@@ -393,8 +432,17 @@ if (isset($_GET['fmt']) && $_GET['fmt'] === 'docx') {
 $pdfPath = report_pdf_path($code, $insTime);
 @mkdir(dirname($pdfPath), 0777, true);
 
+/* ---------------- 在线预览分流 ----------------
+ * 桌面浏览器：输出 HTML 包装页（favicon/标题与 B 端一致），iframe 内嵌 fmt=pdf；
+ * 移动端扫码 / fmt=pdf：直接输出 PDF（部分安卓浏览器不支持 iframe 内嵌 PDF，保持原体验）。 */
+if ((!isset($_GET['fmt']) || $_GET['fmt'] !== 'pdf')
+    && !preg_match('/Mobile|Android|iPhone|iPad/i', $_SERVER['HTTP_USER_AGENT'] ?? '')) {
+    output_pdf_frame('report.php?code=' . urlencode($code) . '&fmt=pdf');
+    exit;
+}
+
 // 缓存：已有 PDF 且比数据新（存盘未更新过）直接读缓存；否则重新生成到校验年月目录
-$latest = max(strtotime($wo['update_time'] ?: '0'), strtotime($res['create_time'] ?: '0'));
+$latest = max(strtotime($wo['update_time'] ?: '0'), strtotime($res['create_time'] ?: '0'), report_build_time());
 $cached = find_cached_pdf($code, $insTime);
 if ($cached !== '' && filemtime($cached) >= $latest) {
     $pdfPath = $cached;

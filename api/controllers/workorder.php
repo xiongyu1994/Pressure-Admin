@@ -250,9 +250,23 @@ function workorder_gate($from, $to)
 
     if ($pass) {
         $marks = implode(',', array_fill(0, count($ids), '?'));
+        // 通过时记录环节时间与操作人：待审核通过记审核时间/审核人、待审批通过记审批时间
+        $now = date('Y-m-d H:i:s');
+        if ($from === 'audit') {
+            $gateCol = ', audit_time=?, auditor=?';
+            $gateVal = [$now, (string) (current_user()['name'] ?? '')];
+        } elseif ($from === 'approval') {
+            $gateCol = ', approve_time=?';
+            $gateVal = [$now];
+        } else {
+            $gateCol = '';
+            $gateVal = [];
+        }
+        $params = array_merge([$to], $gateVal, [$now]);
+        $params = array_merge($params, $ids, [$from]);
         $count = q_exec(
-            "UPDATE workorder SET status=?, reject_reason='', update_time=? WHERE id IN ($marks) AND status=? AND is_del=0",
-            array_merge([$to, date('Y-m-d H:i:s')], $ids, [$from])
+            "UPDATE workorder SET status=?, reject_reason=''{$gateCol}, update_time=? WHERE id IN ($marks) AND status=? AND is_del=0",
+            $params
         );
         ok(['updated' => (int) $count]);
     } else {

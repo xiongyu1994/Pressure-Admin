@@ -41,7 +41,8 @@ function fee_row($r)
     ];
 }
 
-const FEE_SELECT = 'c.*, (SELECT COUNT(*) FROM workorder w WHERE w.commission_id = c.id AND w.is_del = 0) AS total_count,
+const FEE_SELECT = 'c.*,
+    (SELECT COUNT(*) FROM commission_valve cv WHERE cv.commission_id = c.id) AS total_count,
     (SELECT COUNT(*) FROM workorder w WHERE w.commission_id = c.id AND w.is_del = 0 AND w.status = "done") AS done_count';
 
 /** GET /fee/list {code?, custName?, applicant?, createBy?, status?, fufei?, timeStart?, timeEnd?, page?, limit?} */
@@ -89,6 +90,14 @@ function api_fee_list()
         COALESCE(SUM(payable_amount),0) AS sp, COALESCE(SUM(actual_amount),0) AS sa
         FROM commission c WHERE $cond", $args);
 
+    // 阀门数量：所有委托单（送检列表全量）的阀门数量之和，不随查询条件变化
+    // 订单数量：所有送检订单（全量委托单数），同样不随查询条件变化
+    $valveTotal = (int) q_scalar(
+        'SELECT COUNT(*) FROM commission_valve cv JOIN commission c2 ON c2.id = cv.commission_id AND c2.is_del = 0',
+        []
+    );
+    $orderTotal = (int) q_scalar('SELECT COUNT(*) FROM commission WHERE is_del = 0', []);
+
     ok([
         'list'  => $list,
         'total' => $total,
@@ -99,6 +108,8 @@ function api_fee_list()
             'repairPrice'   => (float) $sums['sr'],
             'payableAmount' => (float) $sums['sp'],
             'actualAmount'  => (float) $sums['sa'],
+            'valveTotal'    => $valveTotal,
+            'orderTotal'    => $orderTotal,
         ],
     ]);
 }

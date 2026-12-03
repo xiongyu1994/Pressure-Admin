@@ -3,7 +3,7 @@ import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { NIcon } from 'naive-ui'
 import * as echarts from 'echarts'
 import { ChevronUpOutline, ChevronDownOutline } from '@/utils/icons'
-import { WORKORDER_STATUS } from '@/store/business'
+import { WORKORDER_STATUS, TEST_STATUS, MAINTAIN_ITEM, MAINTAIN_OTHER_EMPTY } from '@/store/business'
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -25,12 +25,13 @@ const inspectLabel = computed(() => r.value?.testStatus || statusLabel.value)
 const dash = (v) => (v === '' || v == null ? '/' : v)
 
 const STANDARD_TEXT = 'TSG 92-2026; GB/T12241-2021; GB/T12243-2021'
-/** 维护检修情况：展示为只读勾选框；提交值（以「；」连接）决定勾选状态，未填写时全部不勾 */
+/** 维护检修情况：展示为只读勾选框；提交值（以「；」连接）决定勾选状态，未填写时全部不勾。
+ *  key 为匹配口径常量（MAINTAIN_ITEM，是存储完整文本的子串），label 为展示文案 */
 const MAINTAIN_DISPLAY = [
-  { key: '解体、清洗、除锈', label: '解体、清洗、除锈' },
-  { key: '先脱脂', label: '请在投入运行时先脱脂' },
-  { key: '经解体检查合格', label: '经解体、清洗、检查合格' },
-  { key: '其他', label: '其他' }
+  { key: MAINTAIN_ITEM.DISASSEMBLE_CLEAN, label: '解体、清洗、除锈' },
+  { key: MAINTAIN_ITEM.DEGREASE_FIRST, label: '请在投入运行时先脱脂' },
+  { key: MAINTAIN_ITEM.DISASSEMBLE_PASS, label: '经解体、清洗、检查合格' },
+  { key: MAINTAIN_ITEM.OTHER, label: MAINTAIN_ITEM.OTHER }
 ]
 const submittedMaintain = computed(() => {
   const info = r.value?.maintenanceInfo
@@ -39,15 +40,22 @@ const submittedMaintain = computed(() => {
 })
 const isMaintainChecked = (key) => submittedMaintain.value.some((s) => s === key || s.includes(key))
 const maintainLabel = (opt) => {
-  if (opt.key !== '其他') return opt.label
-  return isMaintainChecked('其他') ? '其他' : '其他：暂无'
+  if (opt.key !== MAINTAIN_ITEM.OTHER) return opt.label
+  return isMaintainChecked(MAINTAIN_ITEM.OTHER) ? MAINTAIN_ITEM.OTHER : MAINTAIN_OTHER_EMPTY
 }
 const conclusionText = computed(() => {
   const s = r.value?.testStatus
-  if (s === '合格') return '该安全阀经检验合格'
-  if (s === '维修后合格') return '该安全阀经维修后检验合格'
-  if (s === '不合格') return '该安全阀经检验不合格'
+  // 直接展示检验状态短标签（合格 / 维修后合格 / 不合格），与 C 端查看口径一致
+  if (s === TEST_STATUS.PASS || s === TEST_STATUS.REPAIRED_PASS || s === TEST_STATUS.FAIL) return s
   return '-'
+})
+
+/** 合格→绿字；不合格→红字（含维修后合格按合格处理） */
+const resultClass = computed(() => {
+  const s = r.value?.testStatus
+  if (s === TEST_STATUS.FAIL) return 'result-fail'
+  if (s === TEST_STATUS.PASS || s === TEST_STATUS.REPAIRED_PASS) return 'result-pass'
+  return ''
 })
 
 /** 密封试泄漏率：纯数值时补「气泡/min」单位，其他按原样显示 */
@@ -132,7 +140,11 @@ function chartOption(pressures, dur) {
       nameTextStyle: { color: '#00FF00', fontSize: 11 },
       axisLine: { show: true, lineStyle: { color: '#00FF00', width: 1 } },
       axisTick: { show: true, inside: true, lineStyle: { color: '#00FF00' } },
-      axisLabel: { color: '#00FF00', fontSize: 10, formatter: (v) => `${Math.round(Number(v))}` },
+      // 时长短的自适应刻度可能是 0.2/0.4 这类小数——整数显示整数、非整数保留 1 位，避免取整后相邻刻度重复
+      axisLabel: {
+        color: '#00FF00', fontSize: 10,
+        formatter: (v) => { const n = Number(v); return Number.isInteger(n) ? `${n}` : n.toFixed(1) }
+      },
       splitLine: { show: true, lineStyle: { color: '#00FF00', opacity: 0.3 } }
     },
     yAxis: {
@@ -153,7 +165,7 @@ function chartOption(pressures, dur) {
       {
         data: pressures.map((p, i) => [(i / 100) * xMax, p]),
         type: 'line',
-        smooth: true,
+        smooth: 0.5,
         symbol: 'none',
         connectNulls: false,
         lineStyle: { color: '#FF0000', width: 2 },
@@ -292,7 +304,7 @@ onBeforeUnmount(disposeCharts)
         <div class="grid">
           <div class="item"><span class="label">工单编号:</span><span class="value">{{ dash(row.orderCode) }}</span></div>
           <div class="item"><span class="label">工单状态:</span><span class="value">{{ statusLabel }}</span></div>
-          <div class="item"><span class="label">检验状态:</span><span class="value">{{ inspectLabel }}</span></div>
+          <div class="item"><span class="label">检验状态:</span><span class="value" :class="resultClass">{{ inspectLabel }}</span></div>
         </div>
       </div>
 
@@ -353,7 +365,7 @@ onBeforeUnmount(disposeCharts)
               </n-checkbox>
             </div>
           </div>
-          <div class="item wide result-item"><span class="label">检验结果:</span><span class="value">{{ conclusionText }}</span></div>
+          <div class="item wide result-item"><span class="label">检验结果:</span><span class="value" :class="resultClass">{{ conclusionText }}</span></div>
           <div class="item"><span class="label">校验员:</span><span class="value">{{ dash(row.inspector) }}</span></div>
           <div class="item"><span class="label">校验日期:</span><span class="value">{{ dash((row.inspectorTime || '').slice(0, 10)) }}</span></div>
           <div class="item"><span class="label">审核人/校核人:</span><span class="value">{{ dash(row.auditorName) }}</span></div>
@@ -388,6 +400,17 @@ onBeforeUnmount(disposeCharts)
 </template>
 
 <style lang="scss" scoped>
+/* 检验结果：合格绿字，不合格红字 */
+.result-pass {
+  color: #18a058 !important;
+  font-weight: 600;
+}
+
+.result-fail {
+  color: #d03050 !important;
+  font-weight: 600;
+}
+
 .section {
   margin-bottom: 16px;
 
@@ -591,6 +614,7 @@ onBeforeUnmount(disposeCharts)
     display: flex;
     flex-direction: column;
     gap: 10px;
+    margin-top: 12px;
   }
 
   .curve-chart-wrap {

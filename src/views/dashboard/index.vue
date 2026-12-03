@@ -405,8 +405,8 @@ const unitColumns = [
   position: relative;
   z-index: 0;
   display: inline-flex;
-  width: 24px;
-  height: 24px;
+  width: 16px;
+  height: 16px;
   margin-top: 9px;
   align-items: center;
   justify-content: center;

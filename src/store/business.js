@@ -31,24 +31,58 @@ export const WORKORDER_STATUS = {
   done: { label: '已完成', type: 'success', code: 6 }
 }
 
+/**
+ * 检验状态枚举（test_status 存储口径为中文，兼容历史数据）。
+ * 代码中禁止裸写 '合格' / '不合格' / '维修后合格' 字面量，一律引用本常量。
+ */
+export const TEST_STATUS = Object.freeze({
+  PASS: '合格',
+  REPAIRED_PASS: '维修后合格',
+  FAIL: '不合格'
+})
+
+/** 维护检修情况枚举（匹配口径，为存储完整文本的子串，兼容短口径历史数据） */
+export const MAINTAIN_ITEM = Object.freeze({
+  DISASSEMBLE_CLEAN: '解体、清洗、除锈',
+  DEGREASE_FIRST: '先脱脂',
+  DISASSEMBLE_PASS: '经解体检查合格',
+  OTHER: '其他'
+})
+
+/** 维护检修情况存储口径（写入 maintenanceInfo 的完整文本，以「；」拼接） */
+export const MAINTENANCE_TEXT = Object.freeze({
+  DISASSEMBLE_CLEAN: '解体、清洗、除锈',
+  DEGREASE_FIRST: '请在投入运行时先脱脂',
+  DISASSEMBLE_PASS: '经解体、清洗、检查合格',
+  OTHER: '其他'
+})
+
+/** 维护检修「其他」项未填写时的占位文案 */
+export const MAINTAIN_OTHER_EMPTY = '其他：暂无'
+
 /** 检验状态下拉（已完成页面） */
 export const TEST_STATUS_FILTER = [
   { label: '待检验', value: 'none' },
-  { label: '合格', value: 'pass' },
-  { label: '不合格', value: 'fail' }
+  { label: TEST_STATUS.PASS, value: 'pass' },
+  { label: TEST_STATUS.FAIL, value: 'fail' }
 ]
 
 /** 检验结果单选项（提交结果弹窗） */
 export const TEST_RESULT_RADIOS = [
-  { label: '该安全阀经检验合格', value: '合格' },
-  { label: '该安全阀经检验不合格，不能投入使用', value: '不合格' }
+  { label: '该安全阀经检验合格', value: TEST_STATUS.PASS },
+  { label: '该安全阀经检验不合格，不能投入使用', value: TEST_STATUS.FAIL }
 ]
 
 /** 执行标准（可多选） */
 export const STANDARDS = ['TSG 92-2026', 'GB/T12241-2021', 'GB/T12243-2021', 'TSGZF001-2006及修改单']
 
-/** 维护检修情况（批量提交结果用） */
-export const MAINTENANCE_OPTIONS = ['解体、清洗、除锈', '请在投入运行时先脱脂', '经解体、清洗、检查合格', '其他']
+/** 维护检修情况（批量提交结果用，存储口径完整文本） */
+export const MAINTENANCE_OPTIONS = [
+  MAINTENANCE_TEXT.DISASSEMBLE_CLEAN,
+  MAINTENANCE_TEXT.DEGREASE_FIRST,
+  MAINTENANCE_TEXT.DISASSEMBLE_PASS,
+  MAINTENANCE_TEXT.OTHER
+]
 
 /** 校验方式 */
 export const PARITY_OPTIONS = ['离线校验', '在线校验']
@@ -59,7 +93,7 @@ export const INSPECTORS = ['周宽', '周红超']
 /** 账号身份（参考站 adminType） */
 export const ADMIN_TYPES = ['管理员', '录入人员', '检验人员', '审核员', '打印人员', '录入审核']
 
-export const TEST_STATUS_OPTIONS = ['合格', '维修后合格', '不合格']
+export const TEST_STATUS_OPTIONS = Object.values(TEST_STATUS)
 
 /** 检验单位（固定为当前站点：武汉翼华） */
 const EXAM_UNITS = ['武汉翼华技术设备有限公司']

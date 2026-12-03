@@ -515,18 +515,34 @@ function api_commission_valve_update()
     ok(null);
 }
 
-/** GET /commission/next_serial：预检流水号默认值 = 本月已用最大流水号 + 1（未用过则 01） */
+/**
+ * GET /commission/next_serial：预检流水号默认值 = 全部历史已用最大流水号 + 1（未用过则 01）
+ * 流水号全局连续递增，不随月份/年份重置；只有编号前缀（年月）跟当前日期变化。
+ * 例：上次 202611123（流水号123）→ 下月默认 124（编号前缀变为 202612）；
+ *     上次 202612123 → 次年默认 124（编号前缀变为 202701）。
+ * 数据源取校验编号（order_code = 年月6位 + 流水号）去掉前缀后的数字部分，
+ * 用正则 '^[0-9]{6}[0-9]+$' 只认新规则编号，排除 JY 开头的旧编号。
+ */
 function api_commission_next_serial()
 {
-    $prefix = date('Ym');
     $max = q_scalar(
         "SELECT MAX(CAST(SUBSTRING(order_code, 7) AS UNSIGNED))
          FROM workorder
-         WHERE is_del = 0 AND order_code LIKE CONCAT(?, '%') AND order_code NOT LIKE 'JY%'",
-        [$prefix]
+         WHERE is_del = 0 AND order_code REGEXP '^[0-9]{6}[0-9]+$'"
     );
     $next = (int) $max + 1;
-    ok(['next' => str_pad((string) $next, 2, '0', STR_PAD_LEFT)]);
+    // 已用最大编号：流水号最大那条工单的完整校验编号，供列表页提示「编号已用至 XXX」
+    // 前缀跟随生成时年月（如 202611123 / 202612454），不是当前年月 + 流水号
+    $lastCode = (string) q_scalar(
+        "SELECT order_code FROM workorder
+         WHERE is_del = 0 AND order_code REGEXP '^[0-9]{6}[0-9]+$'
+         ORDER BY CAST(SUBSTRING(order_code, 7) AS UNSIGNED) DESC, CAST(order_code AS UNSIGNED) DESC
+         LIMIT 1"
+    );
+    ok([
+        'next'     => str_pad((string) $next, 2, '0', STR_PAD_LEFT),
+        'lastCode' => $lastCode,
+    ]);
 }
 
 /**

@@ -75,6 +75,23 @@ function valve_row($row)
     return $out;
 }
 
+/** 审核人姓名：系统账号中身份为审核员的最新账号（与报告审核签名口径一致），每次请求只查一次 */
+function auditor_name()
+{
+    static $name = null;
+    if ($name !== null) return $name;
+    $name = '';
+    try {
+        $u = q_one(
+            "SELECT name FROM sys_user
+              WHERE is_del = 0 AND status = 1 AND (identity = '审核员' OR identity LIKE '%审核%')
+              ORDER BY (identity = '审核员') DESC, id DESC LIMIT 1"
+        );
+        if ($u) $name = (string) $u['name'];
+    } catch (Exception $e) { $name = ''; }
+    return $name;
+}
+
 /** 工单行输出（含阀门快照字段驼峰化） */
 function workorder_row($row)
 {
@@ -84,6 +101,7 @@ function workorder_row($row)
         'commissionId' => (int) $row['commission_id'],
         'code'         => $row['code'],
         'orderCode'    => $row['order_code'],
+        'auditorName'  => (isset($row['auditor']) && $row['auditor'] !== '') ? $row['auditor'] : auditor_name(),
         'custName'     => $row['cust_name'],
         'client'       => $row['client'],
         'clientTel'    => $row['client_tel'],
@@ -91,6 +109,8 @@ function workorder_row($row)
         'rejectReason' => $row['reject_reason'],
         'inspector'    => $row['inspector'],
         'inspectorTime'=> $row['inspector_time'],
+        'auditTime'    => $row['audit_time'] ?? null,
+        'approveTime'  => $row['approve_time'] ?? null,
         'updateTime'   => $row['update_time'],
         'createTime'   => $row['create_time'],
     ];

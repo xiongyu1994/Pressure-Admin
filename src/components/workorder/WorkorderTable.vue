@@ -2,6 +2,7 @@
 import { ref, reactive, computed, h, onMounted, watch } from 'vue'
 import { useMessage, useDialog } from 'naive-ui'
 import { NButton, NSpace, NTag, NPopconfirm } from 'naive-ui'
+import { FilterOutline } from '@vicons/ionicons5'
 import { useBusinessStore, WORKORDER_STATUS } from '@/store/business'
 import { hasPerm } from '@/utils/permission'
 import { printPdfUrls, downloadTxt, printPdfUrl} from '@/utils/print'
@@ -234,7 +235,8 @@ const columns = computed(() => {
   } else {
     cols.push({ title: '使用单位', key: 'custName', minWidth: 180, ellipsis: { tooltip: true } })
   }
-  return cols
+  /* 所有列支持拖拽调整宽度（勾选列除外） */
+  return cols.map((c) => (c.type === 'selection' ? c : { ...c, resizable: true }))
 })
 
 const opWidth = computed(() =>
@@ -243,6 +245,11 @@ const opWidth = computed(() =>
     : props.status === 'print' || props.status === 'done'
       ? 200
       : 150
+)
+
+/** 表格横向滚动宽度 = 各列宽度之和（width 优先，其次 minWidth，缺省 120） */
+const scrollX = computed(() =>
+  columns.value.reduce((sum, c) => sum + (c.width ?? c.minWidth ?? 120), 0)
 )
 
 /** 审核 / 审批页：通过 / 退回权限 */
@@ -786,9 +793,6 @@ function rowProps(row) {
         <n-space>
           <n-button type="primary" size="small" @click="doSearch">查询</n-button>
           <n-button size="small" @click="resetSearch">重置</n-button>
-          <n-popselect v-model:value="visibleExtra" multiple :options="extraCols" trigger="click" scrollable>
-            <n-button size="small">可选项</n-button>
-          </n-popselect>
         </n-space>
       </n-form-item>
     </n-form>
@@ -802,7 +806,6 @@ function rowProps(row) {
         v-perm="'workorder:inspection:result'"
         @click="openBatchSubmitResult"
       >批量提交结果</n-button>
-      <span class="selected-tip">已选中<span class="sel-count">{{ checkedKeys.length }}</span>条数据</span>
     </div>
 
     <!-- 待检验批量提交工具栏 -->
@@ -814,7 +817,6 @@ function rowProps(row) {
         v-perm="'workorder:wait:submit'"
         @click="batchSubmit"
       >批量提交</n-button>
-      <span class="selected-tip">已选中<span class="sel-count">{{ checkedKeys.length }}</span>条数据</span>
     </div>
 
     <!-- 审核 / 审批批量工具栏 -->
@@ -829,7 +831,6 @@ function rowProps(row) {
         >批量{{ passLabel }}</n-button>
         <n-button size="small" type="error" secondary v-perm="gatePerms().reject" @click="batchGate(false)">批量退回</n-button>
       </n-space>
-      <span class="selected-tip">已选 {{ checkedKeys.length }} 条</span>
     </div>
 
     <!-- 批量工具栏 -->
@@ -840,7 +841,16 @@ function rowProps(row) {
         <n-button size="small" :loading="ledgerLoading" v-perm="printPerm()" @click="printLedger">打印台账</n-button>
         <n-button size="small" v-perm="exportPerm()" @click="exportMark">导出打标记录-txt</n-button>
       </n-space>
-      <span class="selected-tip">已选 {{ checkedKeys.length }} 条</span>
+    </div>
+
+    <!-- 可选项：紧贴表格上方右侧，勾选显示隐藏列；左侧为已选条数 -->
+    <div class="table-filter-bar">
+      <span class="selected-tip">已选 <span class="sel-count">{{ checkedKeys.length }}</span> 条</span>
+      <n-popselect v-model:value="visibleExtra" multiple :options="extraCols" trigger="click" scrollable>
+        <n-button size="small" title="可选项" class="filter-icon-btn">
+          <template #icon><n-icon :component="FilterOutline" /></template>
+        </n-button>
+      </n-popselect>
     </div>
 
     <n-data-table
@@ -851,7 +861,7 @@ function rowProps(row) {
       :loading="store.loading.workorders"
       :row-key="(r) => r.id"
       :row-props="rowProps"
-      :scroll-x="1600"
+      :scroll-x="scrollX"
       :pagination="pagination"
       @update:sorter="handleSorter"
       size="small"
@@ -917,16 +927,13 @@ function rowProps(row) {
   margin-bottom: 6px;
 }
 
-.toolbar {
+/* 紧贴表格上方的可选项图标按钮 + 已选条数 */
+.table-filter-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-
-  &.inline {
-    justify-content: flex-start;
-    gap: 12px;
-  }
+  justify-content: flex-end;
+  gap: 10px;
+  margin-bottom: 6px;
 
   .selected-tip {
     font-size: 13px;
@@ -936,6 +943,30 @@ function rowProps(row) {
       color: #2b6de8;
       padding: 0 2px;
     }
+  }
+}
+
+.filter-icon-btn {
+  width: 28px;
+  min-width: 28px;
+  padding: 0 !important;
+
+  :deep(.n-button__content) {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+  }
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+
+  &.inline {
+    justify-content: flex-start;
+    gap: 12px;
   }
 }
 

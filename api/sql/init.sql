@@ -218,6 +218,9 @@ CREATE TABLE IF NOT EXISTS `workorder` (
   `reject_reason` VARCHAR(255) DEFAULT '' COMMENT '退回原因',
   `inspector` VARCHAR(50) DEFAULT '' COMMENT '校验员',
   `inspector_time` DATETIME DEFAULT NULL COMMENT '校验时间',
+  `audit_time` DATETIME DEFAULT NULL COMMENT '审核时间（待审核通过进入待审批的时间）',
+  `auditor` VARCHAR(50) DEFAULT '' COMMENT '审核人（审核通过时的操作账号名）',
+  `approve_time` DATETIME DEFAULT NULL COMMENT '审批时间（待审批通过进入待打印的时间）',
   `period_years` INT DEFAULT 1 COMMENT '周期(年)',
   `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '状态时间',
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '委托日期',
@@ -269,7 +272,6 @@ CREATE TABLE IF NOT EXISTS `workorder_result` (
   `visual_examination` VARCHAR(10) COMMENT '外观检查',
   `disassembly_inspection` VARCHAR(10) COMMENT '拆卸检查',
   `note` VARCHAR(255) COMMENT '备注',
-  `exec_standard` VARCHAR(255) DEFAULT '' COMMENT '执行标准（多选拼接文本）',
   `pressure_gauge_num` VARCHAR(30) COMMENT '压力表编号',
   `pressure_gauge_lifespan` VARCHAR(20) COMMENT '压力表有效期',
   `pressure_gauge_num2` VARCHAR(30) COMMENT '压力表2编号',
@@ -451,6 +453,23 @@ INSERT INTO `tpl` (`site_id`,`type`,`name`,`file_name`,`file_path`,`status`) VAL
 (1, '台账', '安全阀台账', '安全阀台账模板.xlsx', 'uploads/tpl/tpl_ledger.xlsx', 1),
 (1, '委托单', '委托单', '委托单模板.xlsx', 'uploads/tpl/tpl_commission.xlsx', 1);
 
+-- 收费标准表（收费标准管理）
+CREATE TABLE IF NOT EXISTS `fee_rule` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `port_type` VARCHAR(10) NOT NULL DEFAULT '未知' COMMENT '接口类型：未知/丝口/法兰',
+  `press_min` DECIMAL(10,3) NOT NULL DEFAULT 0 COMMENT '公称压力下限(MPa, ≥)',
+  `press_max` DECIMAL(10,3) NOT NULL DEFAULT 0 COMMENT '公称压力上限(MPa, <)',
+  `setting_min` DECIMAL(10,3) NOT NULL DEFAULT 0 COMMENT '整定压力下限(MPa, ≥)',
+  `setting_max` DECIMAL(10,3) NOT NULL DEFAULT 0 COMMENT '整定压力上限(MPa, <)',
+  `dia_min` DECIMAL(10,2) NOT NULL DEFAULT 0 COMMENT '公称直径下限(mm, ≥)',
+  `dia_max` DECIMAL(10,2) NOT NULL DEFAULT 0 COMMENT '公称直径上限(mm, <)',
+  `formula` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '费用计算公式：数字=固定费用，DN*N=公称直径×N',
+  `file_no` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '收费文件编号',
+  `status` TINYINT NOT NULL DEFAULT 1 COMMENT '1启用 0停用',
+  `is_del` TINYINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='收费标准';
+
 -- 菜单种子数据（与前端动态路由树一致）
 INSERT INTO `sys_menu` (`parent_id`,`title`,`path`,`permission`,`icon`,`type`,`sort`,`visible`) VALUES
 (0, '工作台',   '/dashboard',        'dashboard',      'SpeedometerOutline',   'menu', 1, 1),
@@ -474,5 +493,6 @@ INSERT INTO `sys_menu` (`parent_id`,`title`,`path`,`permission`,`icon`,`type`,`s
 (4, '系统账号',    '/system/user', 'system:user', 'PersonOutline',          'menu', 2, 1),
 (4, '权限设置',    '/system/role', 'system:role', 'ShieldCheckmarkOutline', 'menu', 3, 1),
 (4, '菜单访问设置', '/system/menu', 'system:menu', 'ListOutline',           'menu', 4, 1),
+(4, '收费标准管理', '/system/feeRule', 'system:feeRule', 'CashOutline',      'menu', 5, 1),
 (17, '新增安全阀', '/valve/add',  'valve:add',  'AddCircleOutline',       'menu', 1, 1),
 (17, '安全阀列表', '/valve/list', 'valve:list', 'GridOutline',            'menu', 2, 1);

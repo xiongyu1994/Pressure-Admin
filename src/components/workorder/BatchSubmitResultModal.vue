@@ -1,7 +1,7 @@
 <script setup>
 import { ref, reactive, computed } from 'vue'
 import { useMessage } from 'naive-ui'
-import { useBusinessStore } from '@/store/business'
+import { useBusinessStore, TEST_STATUS, MAINTAIN_ITEM } from '@/store/business'
 
 /** 检验中页面批量提交结果：填写一套公共结果数据，应用到所有勾选的工单 */
 const props = defineProps({
@@ -21,8 +21,8 @@ function emptyForm() {
     testMedia: '氮气',
     testTemprature: '常温',
     parity: '离线校验',
-    visualExamination: '合格',
-    disassemblyInspection: '合格',
+    visualExamination: TEST_STATUS.PASS,
+    disassemblyInspection: TEST_STATUS.PASS,
     note: '无',
     pressureGaugeNum: '',
     pressureGaugeLifespan: null,
@@ -32,14 +32,14 @@ function emptyForm() {
     pressureGaugeRange: '',
     deviceModel: 'SFA-150',
     deviceSn: '',
-    testStatus: '合格',
+    testStatus: TEST_STATUS.PASS,
     maintenanceInfo: [],
     inspector: store.inspectors[0],
     inspectorTime: Date.now()
   }
 }
 
-const MAINTAIN_OPTIONS = ['解体、清洗、除锈', '先脱脂', '经解体检查合格', '其他']
+const MAINTAIN_OPTIONS = Object.values(MAINTAIN_ITEM)
 
 const form = reactive(emptyForm())
 
@@ -137,13 +137,13 @@ async function handleSubmit() {
         <n-form-item-gi label="外观检查">
           <n-select
             v-model:value="form.visualExamination"
-            :options="['合格', '不合格'].map((v) => ({ label: v, value: v }))"
+            :options="[TEST_STATUS.PASS, TEST_STATUS.FAIL].map((v) => ({ label: v, value: v }))"
           />
         </n-form-item-gi>
         <n-form-item-gi label="拆卸检查">
           <n-select
             v-model:value="form.disassemblyInspection"
-            :options="['合格', '不合格'].map((v) => ({ label: v, value: v }))"
+            :options="[TEST_STATUS.PASS, TEST_STATUS.FAIL].map((v) => ({ label: v, value: v }))"
           />
         </n-form-item-gi>
         <n-form-item-gi label="备注">

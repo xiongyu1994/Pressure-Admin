@@ -1,2 +1,8 @@
 node_modules/
 dist/
+
+# 后端运行时产物（保留模板目录 api/uploads/tpl）
+api/uploads/commission/
+api/uploads/ledger/
+api/uploads/report/
+api/uploads/sign/

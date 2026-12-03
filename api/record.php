@@ -14,6 +14,12 @@ require __DIR__ . '/config.php';
 require __DIR__ . '/lib/db.php';
 require_once __DIR__ . '/lib/docx_tpl.php';
 require_once __DIR__ . '/lib/record_docx.php';
+require_once __DIR__ . '/lib/convert.php';   // docx→PDF 队列转换（B 端「打印」用）
+
+/* B 端前端跨域 fetch 下载 docx，与 lib/resp.php / report.php 保持一致 */
+header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, Token');
+header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
 
 /** HTML 错误页（下载页给浏览器看，不用 JSON） */
 function record_html_error($msg)
@@ -42,7 +48,54 @@ $path = record_docx_path($code, $insTime);
 
 // 缓存命中（文件存在且不比数据旧）直接输出，否则按模板现场生成
 $latest = max(strtotime($wo['update_time'] ?: '0'), strtotime($res['create_time'] ?: '0'));
-if (!is_file($path) || filemtime($path) < $latest) {
+$needBuild = !is_file($path) || filemtime($path) < $latest;
+
+/** 校验记录 PDF 缓存路径：uploads/report/{YYYYMM}/{编号}_record.pdf */
+if (!function_exists('record_pdf_path')) {
+    function record_pdf_path($code, $insTime)
+    {
+        $m = $insTime ? date('Ym', strtotime($insTime)) : date('Ym');
+        return __DIR__ . '/uploads/report/' . $m . '/' . $code . '_record.pdf';
+    }
+}
+
+/* ---------------- 打印用 PDF：record.php?code=xxx&fmt=pdf ---------------- */
+if (isset($_GET['fmt']) && $_GET['fmt'] === 'pdf') {
+    if ($needBuild) {
+        $tmp = build_record_docx($wo, $res);
+        if ($tmp === '' || !is_file($tmp)) {
+            record_html_error('校验记录生成失败，请检查模板文件 uploads/tpl/tpl_check_record.docx 是否存在');
+        }
+        if (!@rename($tmp, $path)) {
+            if (!@copy($tmp, $path)) {
+                @unlink($tmp);
+                record_html_error('校验记录文件写入失败，请检查 uploads/report 目录权限');
+            }
+            @unlink($tmp);
+        }
+    }
+
+    $pdfPath = record_pdf_path($code, $insTime);
+    // docx 缓存比 PDF 新（数据更新过）才重新转换；转换用临时副本，避免 worker 删掉缓存
+    if (!is_file($pdfPath) || filemtime($pdfPath) < filemtime($path)) {
+        $tmpCopy = dirname($path) . '/_tmp_' . $code . '_record.docx';
+        @copy($path, $tmpCopy);
+        if (!convert_docx_via_worker($tmpCopy, $pdfPath, '武汉翼华校验记录', $code, false)) {
+            @unlink($tmpCopy);
+            record_html_error('校验记录 PDF 转换失败，请联系管理员检查服务器 WPS/Word 环境');
+        }
+        @unlink($tmpCopy);
+    }
+
+    header('Content-Type: application/pdf');
+    header('Content-Disposition: inline; filename="check_record_' . $code . '.pdf"');
+    header('Content-Length: ' . filesize($pdfPath));
+    header('Cache-Control: no-store');
+    readfile($pdfPath);
+    exit;
+}
+
+if ($needBuild) {
     $tmp = build_record_docx($wo, $res);
     if ($tmp === '' || !is_file($tmp)) {
         record_html_error('校验记录生成失败，请检查模板文件 uploads/tpl/tpl_check_record.docx 是否存在');

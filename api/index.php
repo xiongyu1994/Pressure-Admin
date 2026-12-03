@@ -35,6 +35,7 @@ require_once __DIR__ . '/controllers/capi.php';
 require_once __DIR__ . '/controllers/sysuser.php';
 require_once __DIR__ . '/controllers/sysrole.php';
 require_once __DIR__ . '/controllers/site.php';
+require_once __DIR__ . '/controllers/fee_rule.php';
 require_once __DIR__ . '/controllers/template.php';
 require_once __DIR__ . '/controllers/sysmenu.php';
 
@@ -140,6 +141,12 @@ try {
         'system/menu/update'  => ['POST', true, 'api_sysmenu_update',      'system:menu:edit'],
         'system/menu/visible' => ['POST', true, 'api_sysmenu_visible',     'system:menu:visible'],
         'system/menu/delete'  => ['POST', true, 'api_sysmenu_delete',      'system:menu:delete'],
+        // 收费标准管理（管理员）
+        'system/feeRule/list'   => ['GET',  true, 'api_fee_rule_list',   'system:feeRule'],
+        'system/feeRule/add'    => ['POST', true, 'api_fee_rule_add',    'system:feeRule:add'],
+        'system/feeRule/update' => ['POST', true, 'api_fee_rule_update', 'system:feeRule:edit'],
+        'system/feeRule/status' => ['POST', true, 'api_fee_rule_status', 'system:feeRule:status'],
+        'system/feeRule/delete' => ['POST', true, 'api_fee_rule_delete', 'system:feeRule:delete'],
         // C端（校验设备操作员）：needAuth=false，由 capi.php 的 current_cuser() 自行鉴权
         'c/login'             => ['POST', false, 'api_c_login',     ''],
         'c/logout'            => ['POST', false, 'api_c_logout',    ''],

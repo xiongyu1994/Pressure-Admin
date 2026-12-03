@@ -36,11 +36,16 @@ function api_workbench_chart()
     $endMonth   = $startYear === $endYear ? (int) substr($end, 5, 2) : 12;
 
     $params = [$startYear . '-01-01', $endYear . '-12-31'];
-    $custFilter = '';
-    $custName = trim((string) param('custName', ''));
-    if ($custName !== '') {
-        $custFilter = ' AND w.cust_name LIKE ? ';
-        $params[] = '%' . $custName . '%';
+    $siteFilter = '';
+    $site = trim((string) param('site', ''));
+    if ($site !== '') {
+        // 按站点统计：工单校验员所属站点（sys_user.site）匹配所选站点
+        $siteFilter = ' AND EXISTS (
+              SELECT 1 FROM sys_user u
+               WHERE u.name = w.inspector AND u.is_del = 0 AND u.status = 1
+                 AND u.site = ?
+            ) ';
+        $params[] = $site;
     }
 
     // 已审 = 已有检验结果；未审 = 待打印（有结果未打印台账）之外按参考口径取 result 缺失
@@ -50,7 +55,7 @@ function api_workbench_chart()
                 SUM(CASE WHEN w.status = 'print' THEN 1 ELSE 0 END) AS unaudited
          FROM workorder w
          WHERE w.is_del = 0 AND w.inspector_time IS NOT NULL
-           AND w.inspector_time BETWEEN ? AND ? $custFilter
+           AND w.inspector_time BETWEEN ? AND ? $siteFilter
          GROUP BY DATE_FORMAT(w.inspector_time, '%m')",
         $params
     );
@@ -74,20 +79,39 @@ function api_workbench_chart()
     ok(['months' => $months, 'audited' => $audited, 'unaudited' => $unaudited]);
 }
 
-/** 检验人员排名 */
+/** 站点下拉（工作台图表筛选用）：有效账号的去重站点 */
+function api_workbench_sites()
+{
+    $rows = q_all(
+        "SELECT DISTINCT site FROM sys_user
+          WHERE is_del = 0 AND status = 1 AND site <> ''
+          ORDER BY site"
+    );
+    $list = [];
+    foreach ($rows as $r) {
+        $list[] = ['id' => $r['site'], 'name' => $r['site']];
+    }
+    ok($list);
+}
+
+/** 检验人员排名（检验机构 = 该员工账号的站点，不按送检单位拆分） */
 function api_rank_inspector()
 {
     $rows = q_all(
-        "SELECT w.inspector AS name, w.cust_name AS org, COUNT(*) AS count
+        "SELECT w.inspector AS name,
+                (SELECT u.site FROM sys_user u
+                  WHERE u.name = w.inspector AND u.is_del = 0 AND u.status = 1
+                  ORDER BY u.id DESC LIMIT 1) AS org,
+                COUNT(*) AS count
          FROM workorder w
          WHERE w.is_del = 0 AND w.inspector <> ''
-         GROUP BY w.inspector, w.cust_name
+         GROUP BY w.inspector
          ORDER BY count DESC
          LIMIT 20"
     );
     $list = [];
     foreach ($rows as $i => $r) {
-        $list[] = ['rank' => $i + 1, 'name' => $r['name'], 'org' => $r['org'], 'count' => (int) $r['count']];
+        $list[] = ['rank' => $i + 1, 'name' => $r['name'], 'org' => (string) $r['org'], 'count' => (int) $r['count']];
     }
     ok($list);
 }
