@@ -1,4 +1,5 @@
 <script setup>
+import { notifyError } from '@/utils/apiError'
 import { ref, reactive, h, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { NButton, NSpace } from 'naive-ui'
@@ -13,26 +14,50 @@ onMounted(() => load())
 /* ---------------- 搜索 ---------------- */
 const loading = ref(false)
 const list = ref([])
+const total = ref(0)
 
 const filter = reactive({ userName: '', clientTel: '', entrustTel: '' })
+
+/** 分页配置：limit 始终与界面选择保持一致（服务端分页） */
+const pagination = reactive({
+  page: 1,
+  pageSize: 20,
+  itemCount: 0,
+  showSizePicker: true,
+  showQuickJumper: true,
+  pageSizes: [20, 50, 100, 200, 300, 500],
+  prefix: ({ itemCount }) => `共 ${itemCount} 条`,
+  onChange: (page) => {
+    pagination.page = page
+    load()
+  },
+  onUpdatePageSize: (size) => {
+    pagination.pageSize = size
+    pagination.page = 1
+    load()
+  }
+})
 
 async function load() {
   loading.value = true
   try {
-    const params = {}
+    const params = { page: pagination.page, limit: pagination.pageSize }
     if (filter.userName) params.userName = filter.userName
     if (filter.clientTel) params.clientTel = filter.clientTel
     if (filter.entrustTel) params.entrustTel = filter.entrustTel
-    const data = await request.get('/unit/list', { limit: 500, ...params })
+    const data = await request.get('/unit/list', params)
     list.value = data.list || data || []
+    total.value = data.total || 0
+    pagination.itemCount = total.value
   } catch (e) {
-    message.error(e.message || '加载客户列表失败')
+    notifyError(message, e, '加载客户列表失败')
   } finally {
     loading.value = false
   }
 }
 
 function search() {
+  pagination.page = 1
   load()
 }
 
@@ -40,6 +65,7 @@ function reset() {
   filter.userName = ''
   filter.clientTel = ''
   filter.entrustTel = ''
+  pagination.page = 1
   load()
 }
 
@@ -81,34 +107,38 @@ async function resetPwd(row) {
     const data = await request.post('/unit/reset_password', { id: row.id })
     message.success(`客户「${row.name}」密码已重置为 ${data.password}`)
   } catch (e) {
-    message.error(e.message || '重置密码失败')
+    notifyError(message, e, '重置密码失败')
   }
 }
 </script>
 
 <template>
   <div class="page-card">
-    <n-form inline size="small" style="margin-bottom: 12px" label-placement="left">
-      <n-space :size="12" align="center">
-        <n-input v-model:value="filter.userName" placeholder="请输入姓名" clearable style="width: 180px" @keyup.enter="search" />
-        <n-input v-model:value="filter.clientTel" placeholder="请输入联系人手机号" clearable style="width: 180px" @keyup.enter="search" />
-        <n-input v-model:value="filter.entrustTel" placeholder="请输入委托人手机号" clearable style="width: 180px" @keyup.enter="search" />
-        <n-button type="primary" @click="search">
-          <template #icon><n-icon><SearchIcon /></n-icon></template>
-          查询
-        </n-button>
-        <n-button @click="reset">
-          <template #icon><n-icon><RefreshIcon /></n-icon></template>
-          重置
-        </n-button>
-      </n-space>
+    <n-form size="small" label-placement="left" :show-feedback="false" class="search-form">
+      <n-grid :cols="24" :x-gap="12" :y-gap="12">
+        <n-form-item-gi :span="6" label="姓名">
+          <n-input v-model:value="filter.userName" placeholder="请输入" clearable @keyup.enter="search" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="6" label="联系人手机号">
+          <n-input v-model:value="filter.clientTel" placeholder="请输入" clearable @keyup.enter="search" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="6" label="委托人手机号">
+          <n-input v-model:value="filter.entrustTel" placeholder="请输入" clearable @keyup.enter="search" />
+        </n-form-item-gi>
+        <n-gi :span="6" class="search-btns">
+          <n-button type="primary" size="small" @click="search">
+            <template #icon><n-icon><SearchIcon /></n-icon></template>
+            查询
+          </n-button>
+          <n-button size="small" @click="reset">
+            <template #icon><n-icon><RefreshIcon /></n-icon></template>
+            重置
+          </n-button>
+        </n-gi>
+      </n-grid>
     </n-form>
-
-    <div class="toolbar">
-      <span class="total-tip">共 {{ list.length }} 家</span>
-    </div>
-
     <n-data-table
+      remote
       size="small"
       :columns="columns"
       :data="list"
@@ -116,12 +146,23 @@ async function resetPwd(row) {
       :row-key="(row) => row.id"
       :scroll-x="1800"
       max-height="560"
-      :pagination="{ pageSize: 20, showSizePicker: true, pageSizes: [20, 50, 100], prefix: ({ itemCount }) => `共 ${itemCount} 条` }"
+      :pagination="pagination"
     />
   </div>
 </template>
 
 <style lang="scss" scoped>
+.search-form {
+  padding-bottom: 4px;
+  border-bottom: 1px dashed #e5e5e5;
+  margin-bottom: 4px;
+}
+
+.search-btns {
+  display: flex;
+  gap: 10px;
+}
+
 .toolbar {
   display: flex;
   align-items: center;

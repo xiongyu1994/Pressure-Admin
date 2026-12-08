@@ -1,4 +1,6 @@
 <script setup>
+import { Search as SearchIcon, Refresh as RefreshIcon } from '@vicons/ionicons5'
+import { notifyError } from '@/utils/apiError'
 import { ref, reactive, computed, h, onMounted, watch, onBeforeUnmount } from 'vue'
 import { useMessage } from 'naive-ui'
 import { NButton, NSwitch, NSpace, NTag, NPopconfirm } from 'naive-ui'
@@ -23,37 +25,76 @@ function resetSearch() {
   filters.phone = ''
   filters.unitName = ''
   filters.status = null
+  pagination.page = 1
   load()
 }
 
-/* ---------------- 账号数据（来自 system/user/list 接口） ---------------- */
+/* ---------------- 账号数据（服务端分页：system/user/list 支持 page/limit + 筛选） ---------------- */
 const list = ref([])
 const listLoading = ref(false)
+const total = ref(0)
+
+/** 分页配置：limit 始终与界面选择保持一致 */
+const pagination = reactive({
+  page: 1,
+  pageSize: 20,
+  itemCount: 0,
+  showSizePicker: true,
+  showQuickJumper: true,
+  pageSizes: [20, 50, 100, 200, 300, 500],
+  prefix: ({ itemCount }) => `共 ${itemCount} 条`,
+  onChange: (page) => {
+    pagination.page = page
+    load()
+  },
+  onUpdatePageSize: (size) => {
+    pagination.pageSize = size
+    pagination.page = 1
+    load()
+  }
+})
 
 async function load() {
   listLoading.value = true
   try {
-    const data = await request.get('/system/user/list', { page: 1, limit: 500 })
+    const params = { page: pagination.page, limit: pagination.pageSize }
+    if (filters.name) params.name = filters.name
+    if (filters.account) params.account = filters.account
+    if (filters.phone) params.phone = filters.phone
+    if (filters.unitName) params.unitName = filters.unitName
+    if (filters.status !== null) params.status = filters.status ? 1 : 0
+    if (sortField.value) {
+      params.sortField = sortField.value
+      params.sortOrder = sortOrder.value
+    }
+    const data = await request.get('/system/user/list', params)
     list.value = data.list || []
+    total.value = data.total || 0
+    pagination.itemCount = total.value
   } catch (e) {
-    message.error(e.message || '加载账号列表失败')
+    notifyError(message, e, '加载账号列表失败')
   } finally {
     listLoading.value = false
   }
 }
 
-onMounted(load)
+/* 服务端排序（表格 remote 模式，仅 id / lastTime 后端支持） */
+const sortField = ref('')
+const sortOrder = ref('asc')
 
-const filtered = computed(() =>
-  list.value.filter(
-    (u) =>
-      (!filters.name || (u.name || '').includes(filters.name)) &&
-      (!filters.account || (u.account || '').includes(filters.account)) &&
-      (!filters.phone || (u.phone || '').includes(filters.phone)) &&
-      (!filters.unitName || (u.unitName || '').includes(filters.unitName)) &&
-      (filters.status === null || u.status === filters.status)
-  )
-)
+function handleSorter(state) {
+  pagination.page = 1
+  if (!state || !state.order || state.order === false) {
+    sortField.value = ''
+    sortOrder.value = 'asc'
+  } else {
+    sortField.value = state.columnKey
+    sortOrder.value = state.order === 'ascend' ? 'asc' : 'desc'
+  }
+  load()
+}
+
+onMounted(load)
 
 /* ---------------- 表格列 ---------------- */
 const columns = [
@@ -143,7 +184,7 @@ async function toggleStatus(row, v) {
     row.status = v
     message.success(`账号「${row.name}」已${v ? '启用' : '停用'}`)
   } catch (e) {
-    message.error(e.message || '操作失败')
+    notifyError(message, e, '操作失败')
   } finally {
     row._statusLoading = false
   }
@@ -253,7 +294,7 @@ async function save() {
     showModal.value = false
     await load()
   } catch (e) {
-    message.error(e.message || '保存失败')
+    notifyError(message, e, '保存失败')
   } finally {
     saving.value = false
   }
@@ -265,7 +306,7 @@ async function removeRow(row) {
     message.success('删除成功')
     await load()
   } catch (e) {
-    message.error(e.message || '删除失败')
+    notifyError(message, e, '删除失败')
   }
 }
 
@@ -299,7 +340,7 @@ function openSignModal() {
       signTimer = setInterval(() => checkUserSign(false), 3000)
     })
     .catch((e) => {
-      message.error(e.message || '获取签名二维码失败')
+      notifyError(message, e, '获取签名二维码失败')
       signShow.value = false
     })
     .finally(() => {
@@ -330,7 +371,7 @@ async function checkUserSign(manual) {
       message.info('尚未收到手机签名，请在手机上完成签名提交')
     }
   } catch (e) {
-    if (manual) message.error(e.message || '查询签名状态失败')
+    if (manual) notifyError(message, e, '查询签名状态失败')
   }
 }
 
@@ -349,47 +390,57 @@ onBeforeUnmount(stopSignPoll)
 
 <template>
   <div class="page-card">
-    <n-form inline :show-feedback="false" label-placement="left" class="filter-bar">
-      <n-form-item label="姓名">
-        <n-input v-model:value="filters.name" placeholder="请输入姓名" clearable style="width: 130px" />
-      </n-form-item>
-      <n-form-item label="账号">
-        <n-input v-model:value="filters.account" placeholder="请输入账号" clearable style="width: 130px" />
-      </n-form-item>
-      <n-form-item label="手机号">
-        <n-input v-model:value="filters.phone" placeholder="请输入手机号" clearable style="width: 140px" />
-      </n-form-item>
-      <n-form-item label="单位名称">
-        <n-input v-model:value="filters.unitName" placeholder="请输入单位名称" clearable style="width: 180px" />
-      </n-form-item>
-      <n-form-item label="状态">
-        <n-select
-          v-model:value="filters.status"
-          :options="[
-            { label: '全部', value: null },
-            { label: '启用', value: true },
-            { label: '停用', value: false }
-          ]"
-          style="width: 100px"
-        />
-      </n-form-item>
-      <n-form-item>
-        <n-space>
-          <n-button type="primary" size="small" @click="load">查询</n-button>
-          <n-button size="small" @click="resetSearch">重置</n-button>
-          <n-button size="small" type="primary" v-perm="'system:user:add'" @click="openModal(null)">新增</n-button>
-        </n-space>
-      </n-form-item>
+    <n-form size="small" :show-feedback="false" label-placement="left" class="search-form">
+      <n-grid :cols="24" :x-gap="12" :y-gap="12">
+        <n-form-item-gi :span="8" label="姓名">
+          <n-input v-model:value="filters.name" placeholder="请输入" clearable @keyup.enter="load" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="8" label="账号">
+          <n-input v-model:value="filters.account" placeholder="请输入" clearable @keyup.enter="load" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="8" label="手机号">
+          <n-input v-model:value="filters.phone" placeholder="请输入" clearable @keyup.enter="load" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="8" label="单位名称">
+          <n-input v-model:value="filters.unitName" placeholder="请输入" clearable @keyup.enter="load" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="6" label="状态">
+          <n-select
+            v-model:value="filters.status"
+            :options="[
+              { label: '全部', value: null },
+              { label: '启用', value: true },
+              { label: '停用', value: false }
+            ]"
+          />
+        </n-form-item-gi>
+        <n-gi :span="8" class="search-btns">
+          <n-button type="primary" size="small" @click="load">
+            <template #icon><n-icon><SearchIcon /></n-icon></template>
+            查询
+          </n-button>
+          <n-button size="small" @click="resetSearch">
+            <template #icon><n-icon><RefreshIcon /></n-icon></template>
+            重置
+          </n-button>
+        </n-gi>
+      </n-grid>
     </n-form>
 
+    <div class="toolbar">
+      <n-button size="small" type="primary" v-perm="'system:user:add'" @click="openModal(null)">新增</n-button>
+    </div>
+
     <n-data-table
+      remote
       :columns="columns"
-      :data="filtered"
+      :data="list"
       :loading="listLoading"
       :scroll-x="1400"
       :row-key="(r) => r.id"
       size="small"
-      :pagination="{ pageSize: 15, prefix: ({ itemCount }) => `共 ${itemCount} 条` }"
+      :pagination="pagination"
+      @update:sorter="handleSorter"
     />
 
     <n-modal
@@ -486,9 +537,21 @@ onBeforeUnmount(stopSignPoll)
 </template>
 
 <style lang="scss" scoped>
-.filter-bar {
-  row-gap: 8px;
-  margin-bottom: 10px;
+.search-form {
+  padding-bottom: 4px;
+  border-bottom: 1px dashed #e5e5e5;
+  margin-bottom: 4px;
+}
+
+.search-btns {
+  display: flex;
+  gap: 10px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  margin: 10px 0;
 }
 
 .sign-field {

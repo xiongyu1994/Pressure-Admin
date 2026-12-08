@@ -1,4 +1,5 @@
 <script setup>
+import { notifyError } from '@/utils/apiError'
 import { ref, reactive, watch, computed } from 'vue'
 import { useMessage } from 'naive-ui'
 import { useBusinessStore, TEST_STATUS, MAINTAIN_ITEM } from '@/store/business'
@@ -131,7 +132,7 @@ async function handleSubmit() {
     emit('update:show', false)
     message.success(`「${form.orderCode}」检验结果已提交，进入待审核`)
   } catch (e) {
-    message.error(e.message || '提交失败')
+    notifyError(message, e, '提交失败')
   } finally {
     submitting.value = false
   }

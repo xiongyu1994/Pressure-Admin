@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import request from '@/utils/request'
+import { requireListPayload } from '@/utils/apiError'
 
 /** 委托单状态（文案与参考站一致） */
 export const COMMISSION_STATUS = {
@@ -202,8 +203,8 @@ export const useBusinessStore = defineStore('business', {
         if (q.status) params.status = q.status
         if (q.dateStart) params.dateStart = q.dateStart
         if (q.dateEnd) params.dateEnd = q.dateEnd
-        const data = await request.get('/commission/list', params)
-        this.commissions = data.list || []
+        const data = requireListPayload(await request.get('/commission/list', params))
+        this.commissions = data.list
         this.commissionTotal = data.total || 0
       } finally {
         this.loading.commissions = false
@@ -228,8 +229,8 @@ export const useBusinessStore = defineStore('business', {
         if (q.dateEnd) params.dateEnd = q.dateEnd
         if (q.sortField) params.sortField = q.sortField
         if (q.sortOrder) params.sortOrder = q.sortOrder
-        const data = await request.get('/workorder/list', params)
-        this.workorders = data.list || []
+        const data = requireListPayload(await request.get('/workorder/list', params))
+        this.workorders = data.list
         this.workorderTotal = data.total || 0
       } finally {
         this.loading.workorders = false
@@ -319,6 +320,12 @@ export const useBusinessStore = defineStore('business', {
     async removeCommission(id) {
       await request.post('/commission/action', { id, action: 'delete' })
       await this.fetchCommissions()
+    },
+    /** 批量删除委托单：一次请求软删除多台并同步软删除关联工单 */
+    async batchRemoveCommissions(ids) {
+      const data = await request.post('/commission/batch_delete', { ids })
+      await this.fetchCommissions()
+      return data
     },
     /** 预检流水号信息：{ next: 下一个流水号, lastCode: 已用最大编号 }（全局连续不随月份重置） */
     async fetchNextSerial() {

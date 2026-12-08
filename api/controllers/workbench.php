@@ -180,8 +180,7 @@ function api_unit_list()
         $args[] = '%' . $entrustTel . '%';
     }
     $sql = 'SELECT id, user_name, mobile, name, identity, address, client, client_tel, entrust_client, entrust_tel, bank_name, apply_unit, tax_no, last_login_time, last_login_ip FROM unit WHERE ' . implode(' AND ', $where) . ' ORDER BY id';
-    $rows = $args ? q_all($sql, $args) : q_all($sql);
-    ok(array_map(function ($r) {
+    $mapper = function ($r) {
         return [
             'id' => (int) $r['id'],
             'userName' => isset($r['user_name']) ? (string) $r['user_name'] : '',
@@ -199,7 +198,19 @@ function api_unit_list()
             'lastLoginTime' => isset($r['last_login_time']) ? (string) $r['last_login_time'] : '',
             'lastLoginIp' => isset($r['last_login_ip']) ? (string) $r['last_login_ip'] : '',
         ];
-    }, $rows));
+    };
+
+    // 带 page 参数时返回分页结构（客户管理列表用）；不带时保持数组，兼容下拉选项等原有调用
+    $pageParam = param('page', null);
+    if ($pageParam !== null && $pageParam !== '') {
+        [$page, $limit, $offset] = page_params();
+        $total = q_scalar('SELECT COUNT(*) FROM unit WHERE ' . implode(' AND ', $where), $args);
+        $pageSql = $sql . ' LIMIT ' . $limit . ' OFFSET ' . $offset;
+        $rows = $args ? q_all($pageSql, $args) : q_all($pageSql);
+        ok(page_data(array_map($mapper, $rows), $total, $page, $limit));
+    }
+    $rows = $args ? q_all($sql, $args) : q_all($sql);
+    ok(array_map($mapper, $rows));
 }
 
 /** 新增客户（使用单位）POST /unit/add */

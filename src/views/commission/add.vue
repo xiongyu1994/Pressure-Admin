@@ -1,4 +1,5 @@
 <script setup>
+import { notifyError } from '@/utils/apiError'
 import { ref, reactive, computed, h, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
@@ -47,18 +48,14 @@ const rules = {
   examName: { required: true, message: '请选择检验单位', trigger: 'change' }
 }
 
-/* 选择使用单位后自动带出委托单位信息 */
+/* 选择使用单位后仅带出「使用单位」自身的信息；
+   委托单位 / 委托单位地址 / 委托人 / 委托人联系电话 为独立录入，不随使用单位联动 */
 function onCustChange(v) {
   const u = store.units.find((x) => x.id === v)
-  console.log("u",u)
   if (u) {
-    if (!form.applicant) form.applicant = u.name
     if (!form.address) form.address = u.address || ''
     if (!form.client) form.client = u.client || ''
     if (!form.clientTel) form.clientTel = u.clientTel || ''
-    if (!form.custAddress) form.custAddress = u.address || ''
-    if (!form.contact) form.contact = u.client || ''
-    if (!form.contactTel) form.contactTel = u.clientTel || ''
   }
 }
 
@@ -208,7 +205,7 @@ async function handleSubmit() {
       router.push('/commission/list')
     }
   } catch (e) {
-    message.error(e.message || '提交失败')
+    notifyError(message, e, '提交失败')
   } finally {
     submitting.value = false
   }
@@ -228,7 +225,7 @@ const unitOptions = computed(() => store.units.map((u) => ({ label: u.name, valu
           <n-tag type="info" size="small" :bordered="false">新增委托单</n-tag>
         </n-space>
       </template>
-      <n-form ref="formRef" :model="form" :rules="rules" label-placement="left" label-width="130" size="small">
+      <n-form ref="formRef" :model="form" :rules="rules" label-placement="left" size="small">
         <n-grid :cols="3" :x-gap="14">
           <n-form-item-gi label="使用单位" path="custId">
             <n-select
@@ -248,17 +245,17 @@ const unitOptions = computed(() => store.units.map((u) => ({ label: u.name, valu
           <n-form-item-gi label="使用单位联系电话" path="clientTel">
             <n-input v-model:value="form.clientTel" placeholder="请输入" />
           </n-form-item-gi>
-          <n-form-item-gi label="委托单位">
-            <n-input v-model:value="form.applicant" placeholder="默认同使用单位" />
+          <n-form-item-gi label="委托单位" path="applicant">
+            <n-input v-model:value="form.applicant" placeholder="请输入委托单位" />
           </n-form-item-gi>
-          <n-form-item-gi label="委托单位地址">
-            <n-input v-model:value="form.custAddress" placeholder="请输入" />
+          <n-form-item-gi label="委托单位地址" path="custAddress">
+            <n-input v-model:value="form.custAddress" placeholder="请输入委托单位地址" />
           </n-form-item-gi>
-          <n-form-item-gi label="委托人">
-            <n-input v-model:value="form.contact" placeholder="请输入" />
+          <n-form-item-gi label="委托人" path="contact">
+            <n-input v-model:value="form.contact" placeholder="请输入委托人" />
           </n-form-item-gi>
-          <n-form-item-gi label="委托人联系电话">
-            <n-input v-model:value="form.contactTel" placeholder="请输入" />
+          <n-form-item-gi label="委托人联系电话" path="contactTel">
+            <n-input v-model:value="form.contactTel" placeholder="请输入委托人联系电话" />
           </n-form-item-gi>
           <n-form-item-gi label="检验单位" path="examName">
             <n-select v-model:value="form.examName" :options="store.examUnits.map((v) => ({ label: v, value: v }))" />

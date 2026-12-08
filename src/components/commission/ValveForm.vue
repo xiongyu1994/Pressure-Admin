@@ -1,4 +1,5 @@
 <script setup>
+import { notifyError } from '@/utils/apiError'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { useBusinessStore } from '@/store/business'
@@ -205,7 +206,7 @@ async function handleSubmit() {
       message.success(`已添加 ${saved.length} 台安全阀，并同步至已有阀门库`)
     }
   } catch (e) {
-    message.error(e.message || '保存失败')
+    notifyError(message, e, '保存失败')
   } finally {
     submitting.value = false
   }

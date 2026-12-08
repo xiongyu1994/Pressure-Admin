@@ -1,4 +1,5 @@
 <script setup>
+import { notifyError } from '@/utils/apiError'
 import { ref, reactive, computed, h, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { NButton, NSpace, NTag, NInputNumber, NInput, NDatePicker, NIcon } from 'naive-ui'
@@ -47,7 +48,7 @@ async function load() {
     total.value = data.total || 0
     Object.assign(sums, data.sums || {})
   } catch (e) {
-    message.error(e.message || '加载收费列表失败')
+    notifyError(message, e, '加载收费列表失败')
   } finally {
     loading.value = false
   }
@@ -178,6 +179,8 @@ const feeForm = reactive({
 })
 
 function openView(row) {
+  return false //功能暂时不开放
+  // TODO
   showView.value = true
   viewLoading.value = true
   viewInfo.value = null
@@ -210,7 +213,7 @@ function openView(row) {
       })
     })
     .catch((e) => {
-      message.error(e.message || '加载收费详情失败')
+      notifyError(message, e, '加载收费详情失败')
       showView.value = false
     })
     .finally(() => {
@@ -243,7 +246,7 @@ async function saveFee(markPaid) {
     showView.value = false
     await load()
   } catch (e) {
-    message.error(e.message || '保存失败')
+    notifyError(message, e, '保存失败')
   } finally {
     saving.value = false
   }
@@ -256,7 +259,7 @@ async function resetFee() {
     showView.value = false
     await load()
   } catch (e) {
-    message.error(e.message || '重置失败')
+    notifyError(message, e, '重置失败')
   }
 }
 
@@ -300,16 +303,30 @@ function handlePageSizeChange(s) {
 
 <template>
   <div class="page-card">
-    <n-form inline size="small" label-placement="left" :show-feedback="false" style="margin-bottom: 12px">
-      <n-space :size="12" align="center" wrap>
-        <n-input v-model:value="filter.code" placeholder="申请单号" clearable style="width: 150px" @keyup.enter="search" />
-        <n-input v-model:value="filter.custName" placeholder="请输入使用单位" clearable style="width: 170px" @keyup.enter="search" />
-        <n-input v-model:value="filter.applicant" placeholder="委托单位" clearable style="width: 150px" @keyup.enter="search" />
-        <n-input v-model:value="filter.createBy" placeholder="委托人" clearable style="width: 120px" @keyup.enter="search" />
-        <n-select v-model:value="filter.status" placeholder="状态" clearable :options="COMMISSION_STATUS_OPTIONS" style="width: 130px" @update:value="search" />
-        <n-select v-model:value="filter.fufei" placeholder="收费状态" clearable :options="FUFEE_OPTIONS" style="width: 120px" @update:value="search" />
-        <n-date-picker v-model:value="filter.timeRange" type="daterange" clearable size="small" style="width: 240px" @update:value="search" />
-        <n-space :size="8">
+    <n-form size="small" label-placement="left" :show-feedback="false" class="search-form">
+      <n-grid :cols="24" :x-gap="12" :y-gap="12">
+        <n-form-item-gi :span="6" label="申请单号">
+          <n-input v-model:value="filter.code" placeholder="请输入" clearable @keyup.enter="search" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="6" label="使用单位">
+          <n-input v-model:value="filter.custName" placeholder="请输入" clearable @keyup.enter="search" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="6" label="委托单位">
+          <n-input v-model:value="filter.applicant" placeholder="请输入" clearable @keyup.enter="search" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="6" label="委托人">
+          <n-input v-model:value="filter.createBy" placeholder="请输入" clearable @keyup.enter="search" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="4" label="状态">
+          <n-select v-model:value="filter.status" clearable :options="COMMISSION_STATUS_OPTIONS" @update:value="search" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="6" label="收费状态">
+          <n-select v-model:value="filter.fufei" clearable :options="FUFEE_OPTIONS" @update:value="search" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="8" label="委托日期">
+          <n-date-picker v-model:value="filter.timeRange" type="daterange" clearable style="width: 100%" @update:value="search" />
+        </n-form-item-gi>
+        <n-gi :span="6" class="search-btns">
           <n-button type="primary" size="small" @click="search">
             <template #icon><n-icon><SearchIcon /></n-icon></template>
             查询
@@ -318,8 +335,8 @@ function handlePageSizeChange(s) {
             <template #icon><n-icon><RefreshIcon /></n-icon></template>
             重置
           </n-button>
-        </n-space>
-      </n-space>
+        </n-gi>
+      </n-grid>
     </n-form>
 
     <div class="toolbar">
@@ -340,6 +357,7 @@ function handlePageSizeChange(s) {
     </div>
 
     <n-data-table
+      remote
       size="small"
       :columns="columns"
       :data="list"
@@ -352,7 +370,8 @@ function handlePageSizeChange(s) {
         itemCount: total,
         pageSize,
         showSizePicker: true,
-        pageSizes: [20, 50, 100],
+        showQuickJumper: true,
+        pageSizes: [20, 50, 100, 200, 300, 500],
         onChange: handlePageChange,
         onUpdatePageSize: handlePageSizeChange,
         prefix: ({ itemCount }) => `共 ${itemCount} 条`
@@ -465,6 +484,17 @@ function handlePageSizeChange(s) {
 </template>
 
 <style lang="scss" scoped>
+.search-form {
+  padding-bottom: 4px;
+  border-bottom: 1px dashed #e5e5e5;
+  margin-bottom: 4px;
+}
+
+.search-btns {
+  display: flex;
+  gap: 10px;
+}
+
 .toolbar {
   display: flex;
   align-items: center;

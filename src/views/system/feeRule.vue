@@ -1,4 +1,5 @@
 <script setup>
+import { notifyError } from '@/utils/apiError'
 import { ref, reactive, computed, h, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { NButton, NSwitch, NSpace, NPopconfirm } from 'naive-ui'
@@ -19,7 +20,7 @@ const loading = ref(false)
 const list = ref([])
 const total = ref(0)
 const page = ref(1)
-const pageSize = ref(15)
+const pageSize = ref(20)
 const filter = reactive({ portType: null })
 
 async function load() {
@@ -31,7 +32,7 @@ async function load() {
     list.value = data.list || []
     total.value = data.total || 0
   } catch (e) {
-    message.error(e.message || '加载收费标准失败')
+    notifyError(message, e, '加载收费标准失败')
   } finally {
     loading.value = false
   }
@@ -165,7 +166,7 @@ async function toggleStatus(row, v) {
     row.status = v
     message.success(`已${v ? '启用' : '停用'}`)
   } catch (e) {
-    message.error(e.message || '操作失败')
+    notifyError(message, e, '操作失败')
   } finally {
     row._statusLoading = false
   }
@@ -177,7 +178,7 @@ async function removeRow(row) {
     message.success('已删除')
     await load()
   } catch (e) {
-    message.error(e.message || '删除失败')
+    notifyError(message, e, '删除失败')
   }
 }
 
@@ -267,7 +268,7 @@ async function save() {
     showModal.value = false
     await load()
   } catch (e) {
-    message.error(e.message || '保存失败')
+    notifyError(message, e, '保存失败')
   } finally {
     saving.value = false
   }
@@ -315,10 +316,11 @@ onMounted(load)
     <!-- 列表 -->
     <div class="page-card">
       <div class="toolbar">
-        <n-button type="primary" size="small" v-perm="'system:feeRule:add'" @click="openAdd">+ 新增</n-button>
+        <n-button type="primary" size="small" v-perm="'system:feeRule:add'" @click="openAdd">新增</n-button>
       </div>
 
       <n-data-table
+        remote
         size="small"
         :columns="columns"
         :data="list"
@@ -331,7 +333,8 @@ onMounted(load)
           itemCount: total,
           pageSize,
           showSizePicker: true,
-          pageSizes: [15, 30, 50],
+          showQuickJumper: true,
+          pageSizes: [15, 30, 50, 100, 200, 300, 500],
           onChange: handlePageChange,
           onUpdatePageSize: handlePageSizeChange,
           prefix: ({ itemCount }) => `共 ${itemCount} 条`

@@ -1,6 +1,6 @@
 <script setup>
 import { ref, watch, nextTick, onBeforeUnmount, computed } from 'vue'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import { NIcon } from 'naive-ui'
 import { PrintOutline } from '@vicons/ionicons5'
 

@@ -1,4 +1,5 @@
 <script setup>
+import { notifyError } from '@/utils/apiError'
 import { ref, reactive, computed, h, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { NButton, NSpace, NTag, NPopconfirm } from 'naive-ui'
@@ -10,7 +11,7 @@ const message = useMessage()
 const roleStore = useRoleStore()
 
 onMounted(() => {
-  roleStore.fetchRoles().catch((e) => message.error(e.message || '加载角色列表失败'))
+  roleStore.fetchRoles().catch((e) => notifyError(message, e, '加载角色列表失败'))
 })
 
 /** 由动态路由树生成权限树（菜单节点 + 其下按钮节点，key 即权限标识） */
@@ -179,7 +180,7 @@ async function savePerms() {
     message.success(`角色「${currentRole.value.label}」权限已更新，相关账号重新登录后生效`)
     showModal.value = false
   } catch (e) {
-    message.error(e.message || '保存失败')
+    notifyError(message, e, '保存失败')
   } finally {
     savingPerms.value = false
   }
@@ -202,7 +203,7 @@ async function addRole() {
     showAdd.value = false
     message.success('新增角色成功')
   } catch (e) {
-    message.error(e.message || '新增失败')
+    notifyError(message, e, '新增失败')
   } finally {
     savingAdd.value = false
   }
@@ -213,7 +214,7 @@ async function removeRole(row) {
     await roleStore.removeRole(row.id)
     message.success('删除成功')
   } catch (e) {
-    message.error(e.message || '删除失败')
+    notifyError(message, e, '删除失败')
   }
 }
 

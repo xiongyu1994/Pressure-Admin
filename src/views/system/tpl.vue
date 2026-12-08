@@ -1,4 +1,5 @@
 <script setup>
+import { notifyError } from '@/utils/apiError'
 import { ref, reactive, h, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { NButton, NSwitch, NSpace, NPopconfirm, NDescriptions, NDescriptionsItem } from 'naive-ui'
@@ -13,7 +14,7 @@ const loading = ref(false)
 const list = ref([])
 const total = ref(0)
 const page = ref(1)
-const pageSize = ref(15)
+const pageSize = ref(20)
 
 const filter = reactive({ siteId: null, type: null })
 
@@ -37,7 +38,7 @@ async function load() {
     list.value = data.list || []
     total.value = data.total || 0
   } catch (e) {
-    message.error(e.message || '加载模版列表失败')
+    notifyError(message, e, '加载模版列表失败')
   } finally {
     loading.value = false
   }
@@ -102,7 +103,7 @@ async function toggleStatus(row, v) {
     row.status = v
     message.success(`模版「${row.name}」已${v ? '开启' : '关闭'}`)
   } catch (e) {
-    message.error(e.message || '操作失败')
+    notifyError(message, e, '操作失败')
   } finally {
     row._statusLoading = false
   }
@@ -191,7 +192,7 @@ async function save() {
     showModal.value = false
     await load()
   } catch (e) {
-    message.error(e.message || '保存失败')
+    notifyError(message, e, '保存失败')
   } finally {
     saving.value = false
   }
@@ -203,7 +204,7 @@ async function removeRow(row) {
     message.success('已删除')
     await load()
   } catch (e) {
-    message.error(e.message || '删除失败')
+    notifyError(message, e, '删除失败')
   }
 }
 
@@ -226,25 +227,27 @@ onMounted(() => {
 
 <template>
   <div class="page-card">
-    <n-form inline size="small" label-placement="left" :show-feedback="false" style="margin-bottom: 12px">
-      <n-space :size="16" align="center">
-        <n-select
-          v-model:value="filter.siteId"
-          placeholder="站点"
-          clearable
-          :options="siteOptions"
-          style="width: 220px"
-          @update:value="search"
-        />
-        <n-select
-          v-model:value="filter.type"
-          placeholder="类型"
-          clearable
-          :options="TPL_TYPES.map((v) => ({ label: v, value: v }))"
-          style="width: 180px"
-          @update:value="search"
-        />
-        <n-space :size="8">
+    <n-form size="small" label-placement="left" :show-feedback="false" class="search-form">
+      <n-grid :cols="24" :x-gap="12" :y-gap="12">
+        <n-form-item-gi :span="8" label="站点">
+          <n-select
+            v-model:value="filter.siteId"
+            placeholder="请选择"
+            clearable
+            :options="siteOptions"
+            @update:value="search"
+          />
+        </n-form-item-gi>
+        <n-form-item-gi :span="6" label="类型">
+          <n-select
+            v-model:value="filter.type"
+            placeholder="请选择"
+            clearable
+            :options="TPL_TYPES.map((v) => ({ label: v, value: v }))"
+            @update:value="search"
+          />
+        </n-form-item-gi>
+        <n-gi :span="6" class="search-btns">
           <n-button type="primary" size="small" @click="search">
             <template #icon><n-icon><SearchIcon /></n-icon></template>
             查询
@@ -253,23 +256,18 @@ onMounted(() => {
             <template #icon><n-icon><RefreshIcon /></n-icon></template>
             重置
           </n-button>
-        </n-space>
-      </n-space>
+        </n-gi>
+      </n-grid>
     </n-form>
 
     <div class="toolbar">
       <n-button type="primary" size="small" v-perm="'system:tpl:add'" @click="openAdd">
-        <template #icon><n-icon><AddIcon /></n-icon></template>
         新增
       </n-button>
-      <n-space :size="8">
-        <n-button size="small" quaternary title="刷新" @click="load">
-          <template #icon><n-icon><RefreshIcon /></n-icon></template>
-        </n-button>
-      </n-space>
     </div>
 
     <n-data-table
+      remote
       size="small"
       :columns="columns"
       :data="list"
@@ -282,7 +280,8 @@ onMounted(() => {
         itemCount: total,
         pageSize,
         showSizePicker: true,
-        pageSizes: [15, 30, 50],
+        showQuickJumper: true,
+        pageSizes: [15, 30, 50, 100, 200, 300, 500],
         onChange: handlePageChange,
         onUpdatePageSize: handlePageSizeChange,
         prefix: ({ itemCount }) => `共 ${itemCount} 条`
@@ -364,6 +363,17 @@ onMounted(() => {
 </template>
 
 <style lang="scss" scoped>
+.search-form {
+  padding-bottom: 4px;
+  border-bottom: 1px dashed #e5e5e5;
+  margin-bottom: 4px;
+}
+
+.search-btns {
+  display: flex;
+  gap: 10px;
+}
+
 .toolbar {
   display: flex;
   align-items: center;

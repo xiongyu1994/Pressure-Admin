@@ -1,3 +1,5 @@
+import { API_UNREACHABLE } from '@/utils/apiError'
+
 /**
  * 前端请求封装（fetch 版，无需额外依赖）
  * 配合 admin-system/api 后端使用，响应格式 { code, message, data }
@@ -66,13 +68,23 @@ async function request(method, path, params = {}) {
     headers.Token = token
   }
 
-  let res = await fetch(buildUrl(API_BASE + '/', path, queryString), { method, headers, body })
-  // 404 且返回的不是 JSON，说明伪静态未生效，退回 index.php?s= 形式重试一次
-  if (res.status === 404) {
-    const contentType = res.headers.get('content-type') || ''
-    if (!contentType.includes('application/json')) {
-      res = await fetch(buildUrl(LEGACY_BASE, path, queryString), { method, headers, body })
+  let res
+  try {
+    res = await fetch(buildUrl(API_BASE + '/', path, queryString), { method, headers, body })
+    // 404 且返回的不是 JSON，说明伪静态未生效，退回 index.php?s= 形式重试一次
+    if (res.status === 404) {
+      const contentType = res.headers.get('content-type') || ''
+      if (!contentType.includes('application/json')) {
+        res = await fetch(buildUrl(LEGACY_BASE, path, queryString), { method, headers, body })
+      }
     }
+  } catch (e) {
+    // 后端服务未启动 / 连接被拒：统一转成中文错误，避免各页面弹出 "Failed to fetch"
+    const err = new Error(API_UNREACHABLE)
+    err.code = 'NETWORK'
+    err.msg = API_UNREACHABLE
+    err.isConnectionError = true
+    return Promise.reject(err)
   }
 
   const json = await res.json().catch(() => ({ code: -1, message: '响应解析失败' }))
@@ -86,7 +98,11 @@ async function request(method, path, params = {}) {
     import('@/store/user').then(({ useUserStore }) => useUserStore().forceLogout())
   }
   if (json.code !== 0) {
-    return Promise.reject(new Error(json.message || '请求失败'))
+    // 带上后端返回码，便于页面区分「业务错误」与「后端服务未连接」两类提示
+    const err = new Error(json.message || '请求失败')
+    err.code = json.code
+    err.msg = json.message || ''
+    return Promise.reject(err)
   }
   return json.data
 }

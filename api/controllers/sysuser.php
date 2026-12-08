@@ -20,10 +20,16 @@ function api_sysuser_list()
         $params[] = (int) $status;
     }
 
+    // 服务端排序（表格 remote 模式）：仅白名单字段，默认按 id 升序
+    $sortMap = ['id' => 'id', 'lastTime' => 'last_time'];
+    $sortField = (string) param('sortField', '');
+    $sortOrder = strtolower((string) param('sortOrder', '')) === 'desc' ? 'DESC' : 'ASC';
+    $orderBy = isset($sortMap[$sortField]) ? ($sortMap[$sortField] . ' ' . $sortOrder) : 'id ASC';
+
     $total = q_scalar("SELECT COUNT(*) FROM sys_user WHERE $where", $params);
     $rows = q_all(
         "SELECT id, account, name, phone, unit_name, site, identity, sign, status, last_time, last_ip, create_time
-         FROM sys_user WHERE $where ORDER BY id LIMIT $limit OFFSET $offset",
+         FROM sys_user WHERE $where ORDER BY $orderBy LIMIT $limit OFFSET $offset",
         $params
     );
 

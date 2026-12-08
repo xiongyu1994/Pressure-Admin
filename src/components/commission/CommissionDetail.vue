@@ -1,4 +1,5 @@
 <script setup>
+import { notifyError } from '@/utils/apiError'
 import { ref, reactive, computed, watch, h } from 'vue'
 import { NSpace, useMessage } from 'naive-ui'
 import { NButton, NTag, NPopconfirm } from 'naive-ui'
@@ -61,6 +62,21 @@ const canEditCode = hasPerm('commission:list:editCode')
 
 /** 编辑模式才展示：操作栏 + 新增/选择按钮 */
 const canMaintain = computed(() => props.mode === 'edit' && canEditValve)
+
+/** 编辑模式下可独立维护的委托信息（与使用单位信息互不联动） */
+const basicForm = reactive({ applicant: '', custAddress: '', contact: '', contactTel: '' })
+const canEditBasic = computed(() => props.mode === 'edit' && canEditValve)
+
+watch(
+  () => detail.value,
+  (d) => {
+    if (!d) return
+    basicForm.applicant = d.applicant || ''
+    basicForm.custAddress = d.custAddress || ''
+    basicForm.contact = d.contact || ''
+    basicForm.contactTel = d.contactTel || ''
+  }
+)
 
 /* ---------- 详情信息表（对照参考布局：操作列 + 完整字段列） ---------- */
 const checkStatusText = (s) => WORKORDER_STATUS[s]?.label || '待校验'
@@ -156,7 +172,7 @@ async function handleValveConfirm(payload) {
     }
     detail.value = await store.fetchCommissionDetail(props.row.id)
   } catch (e) {
-    message.error(e.message || '保存失败')
+    notifyError(message, e, '保存失败')
   }
 }
 
@@ -168,7 +184,7 @@ async function copyValve(row) {
     message.success('已复制一台安全阀')
     detail.value = await store.fetchCommissionDetail(props.row.id)
   } catch (e) {
-    message.error(e.message || '复制失败')
+    notifyError(message, e, '复制失败')
   }
 }
 
@@ -178,14 +194,34 @@ async function deleteValve(row) {
     message.success('已删除')
     detail.value = await store.fetchCommissionDetail(props.row.id)
   } catch (e) {
-    message.error(e.message || '删除失败')
+    notifyError(message, e, '删除失败')
   }
 }
 
-/* 编辑模式底部：确认提交（关闭弹窗，清单改动已实时保存） */
-function confirmSubmit() {
-  message.success('提交成功')
-  emit('update:show', false)
+/* 编辑模式底部：确认提交（委托信息独立保存，阀门清单改动已实时保存） */
+const basicSaving = ref(false)
+
+async function confirmSubmit() {
+  if (!canEditBasic.value) {
+    message.success('提交成功')
+    emit('update:show', false)
+    return
+  }
+  basicSaving.value = true
+  try {
+    await store.updateCommission(props.row.id, {
+      applicant: basicForm.applicant.trim(),
+      custAddress: basicForm.custAddress.trim(),
+      contact: basicForm.contact.trim(),
+      contactTel: basicForm.contactTel.trim()
+    })
+    message.success('提交成功')
+    emit('update:show', false)
+  } catch (e) {
+    notifyError(message, e, '保存失败')
+  } finally {
+    basicSaving.value = false
+  }
 }
 
 /* ---------- 选择已有安全阀（历次委托单阀门清单汇总） ---------- */
@@ -204,7 +240,7 @@ async function onPoolConfirm(rows) {
     message.success(`已添加 ${payload.length} 台安全阀`)
     detail.value = await store.fetchCommissionDetail(props.row.id)
   } catch (e) {
-    message.error(e.message || '添加失败')
+    notifyError(message, e, '添加失败')
   }
 }
 
@@ -218,7 +254,7 @@ async function onPoolCopyRow(payload) {
     poolRef.value?.clearChecked()
     poolRef.value?.reload()
   } catch (e) {
-    message.error(e.message || '复制失败')
+    notifyError(message, e, '复制失败')
   }
 }
 
@@ -258,7 +294,7 @@ async function saveCode() {
     codeShow.value = false
     detail.value = await store.fetchCommissionDetail(props.row.id)
   } catch (e) {
-    message.error(e.message || '修改失败')
+    notifyError(message, e, '修改失败')
   } finally {
     codeSaving.value = false
   }
@@ -508,19 +544,47 @@ function printLabels() {
             </div>
             <div v-show="basicOpen" class="item">
               <span class="label">委托单位:</span>
-              <span class="value">{{ view.applicant }}</span>
+              <n-input
+                v-if="canEditBasic"
+                v-model:value="basicForm.applicant"
+                size="small"
+                placeholder="请输入委托单位"
+                style="flex: 1; min-width: 0; margin-left: 6px"
+              />
+              <span v-else class="value">{{ view.applicant }}</span>
             </div>
             <div v-show="basicOpen" class="item">
               <span class="label">委托单位地址:</span>
-              <span class="value">{{ view.custAddress }}</span>
+              <n-input
+                v-if="canEditBasic"
+                v-model:value="basicForm.custAddress"
+                size="small"
+                placeholder="请输入委托单位地址"
+                style="flex: 1; min-width: 0; margin-left: 6px"
+              />
+              <span v-else class="value">{{ view.custAddress }}</span>
             </div>
             <div v-show="basicOpen" class="item">
               <span class="label">委托人:</span>
-              <span class="value">{{ view.contact }}</span>
+              <n-input
+                v-if="canEditBasic"
+                v-model:value="basicForm.contact"
+                size="small"
+                placeholder="请输入委托人"
+                style="flex: 1; min-width: 0; margin-left: 6px"
+              />
+              <span v-else class="value">{{ view.contact }}</span>
             </div>
             <div v-show="basicOpen" class="item">
               <span class="label">委托人联系电话:</span>
-              <span class="value">{{ view.contactTel }}</span>
+              <n-input
+                v-if="canEditBasic"
+                v-model:value="basicForm.contactTel"
+                size="small"
+                placeholder="请输入委托人联系电话"
+                style="flex: 1; min-width: 0; margin-left: 6px"
+              />
+              <span v-else class="value">{{ view.contactTel }}</span>
             </div>
             <div class="item">
               <span class="label">委托人签名:</span>
@@ -566,7 +630,7 @@ function printLabels() {
         <div class="footer-bar">
           <!-- 查看：打印标签；编辑：确认提交 -->
           <n-button v-if="mode === 'view'" type="primary" @click="printLabels">打印标签</n-button>
-          <n-button v-else type="primary" @click="confirmSubmit">确认提交</n-button>
+          <n-button v-else type="primary" :loading="basicSaving" @click="confirmSubmit">确认提交</n-button>
         </div>
       </n-spin>
     </template>

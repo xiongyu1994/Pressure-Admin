@@ -170,6 +170,28 @@ function api_commission_add()
     ok(['id' => $id, 'code' => $code]);
 }
 
+/** 批量删除委托单（软删除，同时软删除关联工单） */
+function api_commission_batch_delete()
+{
+    require_permission(current_user(), 'commission:list:delete');
+    $ids = param('ids', []);
+    if (!is_array($ids) || !count($ids)) err('请选择要删除的委托单');
+    $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+    if (!$ids) err('请选择要删除的委托单');
+
+    $ph = implode(',', array_fill(0, count($ids), '?'));
+    db()->beginTransaction();
+    try {
+        q_exec("UPDATE commission SET is_del = 1 WHERE id IN ($ph)", $ids);
+        q_exec("UPDATE workorder SET is_del = 1 WHERE commission_id IN ($ph)", $ids);
+        db()->commit();
+    } catch (Exception $e) {
+        db()->rollBack();
+        throw $e;
+    }
+    ok(['count' => count($ids)]);
+}
+
 /** 编辑委托单 */
 function api_commission_update()
 {

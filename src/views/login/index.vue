@@ -1,4 +1,5 @@
 <script setup>
+import { notifyError } from '@/utils/apiError'
 import { ref, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
@@ -27,7 +28,7 @@ async function handleLogin() {
     message.success(`欢迎回来，${user.name}`)
     router.push(route.query.redirect || '/dashboard')
   } catch (e) {
-    message.error(e.message || '登录失败')
+    notifyError(message, e, '登录失败')
   } finally {
     loading.value = false
   }

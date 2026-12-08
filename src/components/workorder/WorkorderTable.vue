@@ -2,9 +2,10 @@
 import { ref, reactive, computed, h, onMounted, watch } from 'vue'
 import { useMessage, useDialog } from 'naive-ui'
 import { NButton, NSpace, NTag, NPopconfirm } from 'naive-ui'
-import { FilterOutline } from '@vicons/ionicons5'
+import { FilterOutline, Search as SearchIcon, Refresh as RefreshIcon } from '@vicons/ionicons5'
 import { useBusinessStore, WORKORDER_STATUS } from '@/store/business'
 import { hasPerm } from '@/utils/permission'
+import { notifyQueryError, notifyError } from '@/utils/apiError'
 import { printPdfUrls, downloadTxt, printPdfUrl} from '@/utils/print'
 import { API_BASE } from '@/utils/request'
 import SubmitResultModal from './SubmitResultModal.vue'
@@ -32,7 +33,8 @@ const pagination = reactive({
   pageSize: 20,
   itemCount: 0,
   showSizePicker: true,
-  pageSizes: [15, 20, 30, 60, 100],
+  showQuickJumper: true,
+  pageSizes: [15, 20, 30, 60, 100, 200, 300, 500],
   prefix: ({ itemCount }) => `共 ${itemCount} 条`,
   onChange: (page) => {
     pagination.page = page
@@ -81,8 +83,10 @@ function fmtDay(ts) {
 async function doFetch() {
   try {
     await store.fetchWorkorders(queryParams())
+    return true
   } catch (e) {
-    /* 错误提示由 request 统一处理 */
+    notifyQueryError(message, e)
+    return false
   }
 }
 
@@ -102,8 +106,8 @@ const filters = reactive({
 
 async function doSearch() {
   pagination.page = 1
-  await doFetch()
-  message.success('查询完成')
+  // 请求失败（后端未连接 / 接口 404）时不提示「查询完成」
+  if (await doFetch()) message.success('查询完成')
 }
 
 async function resetSearch() {
@@ -375,7 +379,7 @@ async function handleSubmit(row) {
     await store.submitWorkorder(row.id)
     message.success(`「${row.orderCode}」已提交进入检验中`)
   } catch (e) {
-    message.error(e.message || '提交失败')
+    notifyError(message, e, '提交失败')
   }
 }
 
@@ -384,7 +388,7 @@ async function handleResubmit(row) {
     await store.resubmitWorkorder(row.id)
     message.success(`「${row.orderCode}」已重新提交到待检验`)
   } catch (e) {
-    message.error(e.message || '重新提交失败')
+    notifyError(message, e, '重新提交失败')
   }
 }
 
@@ -403,7 +407,7 @@ async function handleGate(ids, pass, reason = '') {
     message.success(pass ? `已${passLabel.value}：${codes}` : `已退回：${codes}`)
     checkedKeys.value = checkedKeys.value.filter((k) => !ids.includes(k))
   } catch (e) {
-    message.error(e.message || '操作失败')
+    notifyError(message, e, '操作失败')
   } finally {
     gateLoading.value = false
   }
@@ -474,7 +478,7 @@ async function batchSubmit() {
     message.success(`已批量提交：${codes}`)
     checkedKeys.value = []
   } catch (e) {
-    message.error(e.message || '批量提交失败')
+    notifyError(message, e, '批量提交失败')
   } finally {
     batchSubmitLoading.value = false
   }
@@ -484,7 +488,7 @@ async function markPrintedSafe(ids) {
   try {
     await store.markPrinted(ids)
   } catch (e) {
-    message.error(e.message || '打印状态更新失败')
+    notifyError(message, e, '打印状态更新失败')
   }
 }
 
@@ -506,13 +510,13 @@ async function confirmPrintReport() {
   docxLoading.value = true
   try {
     await printPdfUrl(
-      `${API_BASE}/report.php?code=${encodeURIComponent(row.orderCode)}`,
+      `${API_BASE}/report.php?code=${encodeURIComponent(row.orderCode)}&fmt=pdf`,
       `校验报告_${row.orderCode}`
     )
     reportShow.value = false
     if (props.status === 'print') markPrintedSafe(row.id)
   } catch (e) {
-    message.error(e.message || '打印失败')
+    notifyError(message, e, '打印失败')
   } finally {
     docxLoading.value = false
   }
@@ -540,7 +544,7 @@ async function confirmPrintRecord() {
     recordShow.value = false
     if (props.status === 'print') markPrintedSafe(row.id)
   } catch (e) {
-    message.error(e.message || '打印失败')
+    notifyError(message, e, '打印失败')
   } finally {
     recordLoading.value = false
   }
@@ -571,7 +575,7 @@ async function downloadReportDocx() {
     reportShow.value = false
     if (props.status === 'print') markPrintedSafe(row.id)
   } catch (e) {
-    message.error(e.message || '下载失败')
+    notifyError(message, e, '下载失败')
   } finally {
     docxLoading.value = false
   }
@@ -602,7 +606,7 @@ async function downloadRecordDocx() {
     recordShow.value = false
     if (props.status === 'print') markPrintedSafe(row.id)
   } catch (e) {
-    message.error(e.message || '下载失败')
+    notifyError(message, e, '下载失败')
   } finally {
     recordLoading.value = false
   }
@@ -627,7 +631,7 @@ async function batchPrintReport() {
     )
     if (props.status === 'print') markPrintedSafe(rows.map((r) => r.id))
   } catch (e) {
-    message.error(e.message || '批量打印失败')
+    notifyError(message, e, '批量打印失败')
   } finally {
     batchPrintLoading.value = false
   }
@@ -648,7 +652,7 @@ async function batchPrintRecord() {
     )
     if (props.status === 'print') markPrintedSafe(rows.map((r) => r.id))
   } catch (e) {
-    message.error(e.message || '批量打印失败')
+    notifyError(message, e, '批量打印失败')
   } finally {
     batchPrintLoading.value = false
   }
@@ -696,7 +700,7 @@ async function downloadLedger(rows) {
     setTimeout(() => URL.revokeObjectURL(objectUrl), 2000)
     message.success('成功')
   } catch (e) {
-    message.error(e.message || '台账下载失败')
+    notifyError(message, e, '台账下载失败')
   } finally {
     ledgerLoading.value = false
   }
@@ -773,30 +777,44 @@ function rowProps(row) {
 <template>
   <div class="page-card">
     <!-- 筛选区 -->
-    <n-form inline :show-feedback="false" label-placement="left" class="filter-bar">
-      <n-form-item label="委托单号">
-        <n-input v-model:value="filters.code" placeholder="请输入委托单号" clearable style="width: 150px" />
-      </n-form-item>
-      <n-form-item label="检验编号">
-        <n-input v-model:value="filters.orderCode" placeholder="请输入检验编号" clearable style="width: 150px" />
-      </n-form-item>
-      <n-form-item label="使用单位">
-        <n-input v-model:value="filters.custName" placeholder="请输入使用单位" clearable style="width: 160px" />
-      </n-form-item>
-      <n-form-item label="出厂编号">
-        <n-input v-model:value="filters.manuNo" placeholder="请输入出厂编号" clearable style="width: 140px" />
-      </n-form-item>
-      <n-form-item label="委托日期">
-        <n-date-picker v-model:value="filters.dateRange" type="daterange" clearable style="width: 240px" />
-      </n-form-item>
-      <n-form-item>
-        <n-space>
-          <n-button type="primary" size="small" @click="doSearch">查询</n-button>
-          <n-button size="small" @click="resetSearch">重置</n-button>
-        </n-space>
-      </n-form-item>
+    <n-form size="small" :show-feedback="false" label-placement="left" class="search-form">
+      <n-grid :cols="24" :x-gap="12" :y-gap="12">
+        <n-form-item-gi :span="8" label="委托单号">
+          <n-input v-model:value="filters.code" placeholder="请输入" clearable @keyup.enter="doSearch" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="8" label="检验编号">
+          <n-input v-model:value="filters.orderCode" placeholder="请输入" clearable @keyup.enter="doSearch" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="8" label="使用单位">
+          <n-input v-model:value="filters.custName" placeholder="请输入" clearable @keyup.enter="doSearch" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="8" label="出厂编号">
+          <n-input v-model:value="filters.manuNo" placeholder="请输入" clearable @keyup.enter="doSearch" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="10" label="委托日期">
+          <n-date-picker v-model:value="filters.dateRange" type="daterange" clearable style="width: 100%" />
+        </n-form-item-gi>
+        <n-gi :span="6" class="search-btns">
+          <n-button type="primary" size="small" @click="doSearch">
+            <template #icon><n-icon><SearchIcon /></n-icon></template>
+            查询
+          </n-button>
+          <n-button size="small" @click="resetSearch">
+            <template #icon><n-icon><RefreshIcon /></n-icon></template>
+            重置
+          </n-button>
+        </n-gi>
+      </n-grid>
     </n-form>
 
+    <n-space justify="space-between">
+
+      
+    <!-- 校验退回 -->
+    <div v-if="status === 'rejected'" class="toolbar">
+      <span style="width:10px"></span>
+    </div>
+    
     <!-- 检验中批量提交结果工具栏 -->
     <div v-if="status === 'inspection'" class="toolbar inline">
       <n-button
@@ -852,6 +870,7 @@ function rowProps(row) {
         </n-button>
       </n-popselect>
     </div>
+    </n-space>
 
     <n-data-table
       v-model:checked-row-keys="checkedKeys"
@@ -922,9 +941,15 @@ function rowProps(row) {
 </template>
 
 <style lang="scss" scoped>
-.filter-bar {
-  row-gap: 8px;
-  margin-bottom: 6px;
+.search-form {
+  padding-bottom: 4px;
+  border-bottom: 1px dashed #e5e5e5;
+  margin-bottom: 4px;
+}
+
+.search-btns {
+  display: flex;
+  gap: 10px;
 }
 
 /* 紧贴表格上方的可选项图标按钮 + 已选条数 */

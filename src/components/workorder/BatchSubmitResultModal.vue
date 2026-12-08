@@ -1,4 +1,5 @@
 <script setup>
+import { notifyError } from '@/utils/apiError'
 import { ref, reactive, computed } from 'vue'
 import { useMessage } from 'naive-ui'
 import { useBusinessStore, TEST_STATUS, MAINTAIN_ITEM } from '@/store/business'
@@ -87,7 +88,7 @@ async function handleSubmit() {
     emit('update:show', false)
     message.success(`已批量提交 ${props.rows.length} 条检验结果，进入待审核`)
   } catch (e) {
-    message.error(e.message || '批量提交失败')
+    notifyError(message, e, '批量提交失败')
   } finally {
     submitting.value = false
   }

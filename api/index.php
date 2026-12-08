@@ -24,6 +24,7 @@ require_once __DIR__ . '/lib/db.php';
 require_once __DIR__ . '/lib/resp.php';
 require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/mapper.php';
+require_once __DIR__ . '/lib/login_nonce.php';
 
 require_once __DIR__ . '/controllers/auth.php';
 require_once __DIR__ . '/controllers/workbench.php';
@@ -52,6 +53,7 @@ try {
     $routes = [
         // 登录相关
         'login'               => ['POST', false, 'api_login',            ''],
+        'login/nonce'         => ['GET',  false, 'api_login_nonce',      ''],
         'logout'              => ['POST', true,  'api_logout',            ''],
         'user/info'           => ['GET',  true,  'api_user_info',         ''],
         // 工作台
@@ -98,6 +100,7 @@ try {
         // action 的子权限（通过/退回/预检/付费/删除）在控制器内按 action 细分校验
         'commission/next_serial' => ['GET', true,  'api_commission_next_serial', 'commission:list'],
         'commission/action'   => ['POST', true,  'api_commission_action', 'commission:list'],
+        'commission/batch_delete' => ['POST', true, 'api_commission_batch_delete', 'commission:list:delete'],
         // 检验工单
         'workorder/list'      => ['GET',  true,  'api_workorder_list',    'workorder'],
         'workorder/detail'    => ['GET',  true,  'api_workorder_detail',  'workorder'],
@@ -149,6 +152,7 @@ try {
         'system/feeRule/delete' => ['POST', true, 'api_fee_rule_delete', 'system:feeRule:delete'],
         // C端（校验设备操作员）：needAuth=false，由 capi.php 的 current_cuser() 自行鉴权
         'c/login'             => ['POST', false, 'api_c_login',     ''],
+        'c/login/nonce'       => ['GET',  false, 'api_c_login_nonce', ''],
         'c/logout'            => ['POST', false, 'api_c_logout',    ''],
         'c/task/list'         => ['GET',  false, 'api_c_task_list',   ''],
         'c/task/detail'       => ['GET',  false, 'api_c_task_detail', ''],

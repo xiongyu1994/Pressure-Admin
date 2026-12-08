@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import router from '@/router'
 import request, { setToken, getToken } from '@/utils/request'
+import { md5 } from '@/utils/md5'
 
 function persist(key, value) {
   if (value === null || value === undefined) {
@@ -21,11 +22,21 @@ export const useUserStore = defineStore('user', {
     isLoggedIn: (s) => !!s.token
   },
   actions: {
-    /** 登录（POST /login，后端校验账号密码并返回 token + 权限） */
+    /** 登录（POST /login，密码经 nonce 挑战值加密传输） */
     async login(username, password) {
+      // 先取服务端签名的挑战值，再传 md5(md5(明文)+nonce)；取不到则退回明文兼容老后端
+      let nonce = ''
+      try {
+        const challenge = await request.get('/login/nonce')
+        nonce = challenge && challenge.nonce ? challenge.nonce : ''
+      } catch { nonce = '' }
+      const plain = String(password || '')
+      const passwordForWire = nonce ? md5(md5(plain) + nonce) : plain
+
       const data = await request.post('/login', {
         account: String(username || '').trim(),
-        password: String(password || '')
+        password: passwordForWire,
+        nonce
       })
       this.token = data.token
       this.name = data.name

@@ -15,6 +15,10 @@
  */
 
 error_reporting(E_ERROR | E_PARSE);
+// 跨域下载/打印：前端开发服务器(5174)与后端(80)不同源，需显式放行 CORS
+header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, Token');
+header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
 require __DIR__ . '/config.php';
 require __DIR__ . '/lib/db.php';
 require __DIR__ . '/lib/phpqrcode.php';
@@ -201,13 +205,13 @@ function build_report_docx($wo, $res)
     @unlink($qrPng);
     if (!$qrBin) { gen_log('二维码 PNG 为空'); return ''; }
 
-    // 2. 签名 PNG（无签名用透明占位图盖掉模板预置占位图）
+    // 2. 签名 PNG（裁掉大片空白后等比放大，无签名用透明占位图盖掉模板预置占位图）
     $blank = file_get_contents(__DIR__ . '/uploads/tpl/_blank.png');
     $signBin = $fields['__inspector_sign'] && is_file($fields['__inspector_sign'])
-        ? file_get_contents($fields['__inspector_sign']) : $blank;
+        ? signature_fit_png(file_get_contents($fields['__inspector_sign'])) : $blank;
     // 审批（审核员）签名：取 sys_user 中身份=审核员、有签名图的最新账号
     $secSign = approver_sign_path();
-    $secSignBin = $secSign && is_file($secSign) ? file_get_contents($secSign) : $blank;
+    $secSignBin = $secSign && is_file($secSign) ? signature_fit_png(file_get_contents($secSign)) : $blank;
 
     // 3. 复制模板为临时 docx（不碰模板原件）
     $tmpDocx = $tmpDir . '/_tmp_' . md5($wo['order_code'] . microtime()) . '.docx';
@@ -255,6 +259,7 @@ function build_report_docx($wo, $res)
         return null;
     };
     $newXml = apply_placeholders(normalize_placeholders($docXml), $resolve);
+    // 签名框沿用模板原始尺寸（与 C 端报告一致），仅做裁白归一化，不再放大
     // XML 合法性自检
     $dom = new DOMDocument();
     if (@$dom->loadXML($newXml) !== true) {
@@ -274,33 +279,28 @@ function generate_pdf($wo, $res, $pdfPath)
     if ($tmpDocx === '' || !is_file($tmpDocx)) return false;
     $tmpDir = dirname($tmpDocx);
 
-    // 6. 队列 + 计划任务 worker 转 PDF
+    // 6. 队列 + 常驻 worker 转 PDF
     //    Apache(php-cgi) 会话下 WPS/Word COM 激活失败（0x80040154），
     //    实测计划任务（交互会话）里 COM 可用 —— 转换放到 worker 队列做：
-    //    写 job 文件 → schtasks /Run 触发 worker → 轮询等待 PDF 产出。
+    //    写 job 文件 → 常驻 worker 1~2 秒内拾取 → 轮询等待 PDF 产出。
+    //    不再用 schtasks /Run 触发：旧任务可能一直 Queued 而不真正启动 worker。
     $queueDir = $tmpDir . '/_queue';
     @mkdir($queueDir, 0777, true);
     $jobFile = $queueDir . '/' . md5($wo['order_code'] . microtime()) . '.job';
     file_put_contents($jobFile, json_encode(['docx' => $tmpDocx, 'pdf' => $pdfPath, 'title' => '武汉翼华校验报告']));
 
+    // 首次访问或心跳过期时重建/拉起 worker；正常时这里几乎零开销
     ensure_worker_task();
-    unset($out);
-    exec('schtasks /Run /TN "' . WORKER_TASK . '" 2>&1', $out, $rc);
-    if ($rc !== 0) {
-        // 任务实例已在运行时 /Run 会失败：worker 会循环清空队列，稍等重试一次
-        sleep(2);
-        unset($out);
-        exec('schtasks /Run /TN "' . WORKER_TASK . '" 2>&1', $out, $rc);
-    }
 
-    $deadline = time() + 40;
+    $deadline = time() + 60;
     while (!is_file($pdfPath) && time() < $deadline) sleep(1);
 
     if (!is_file($pdfPath)) {
         $errFile = $jobFile . '.err';
         $reason = is_file($errFile) ? substr((string) file_get_contents($errFile), 0, 300) : 'worker 未在期限内产出 PDF';
-        gen_log('worker 转换失败: ' . $reason . ' | schtasks rc=' . $rc);
-        @unlink($tmpDocx);
+        gen_log('worker 转换失败: ' . $reason);
+        // 关键：不再删除临时 DOCX。worker 可能只是稍后才拾取该任务，
+        // 删掉源文件会导致它报「docx 不存在」。过期文件由 worker_cleanup 统一清理。
         return false;
     }
 
@@ -308,9 +308,43 @@ function generate_pdf($wo, $res, $pdfPath)
     return true;
 }
 
-/** 确保 PDF 转换计划任务存在（首次访问时自动创建；VBS 隐藏窗口启动 worker） */
+/**
+ * 确保 PDF 转换计划任务存在且 worker 心跳正常。
+ *
+ * 旧方案：ONCE 23:59 + 每次请求 schtasks /Run —— 任务会长期 Queued，
+ * worker 未真正运行，页面超时后临时 DOCX 被删，形成「docx 不存在」死循环。
+ * 新方案：install_pdf_worker.ps1 注册「登录时启动 + 每分钟重复」的交互任务，
+ * worker 常驻运行、flock 单实例。这里只在以下情况重新注册并拉起：
+ *   1) 版本标记文件不存在（首次部署/升级）；
+ *   2) _worker.lock 心跳超过 120 秒（worker 僵死或未启动）。
+ */
 function ensure_worker_task()
 {
+    $queueDir = __DIR__ . '/uploads/report/_queue';
+    @mkdir($queueDir, 0777, true);
+    $marker = $queueDir . '/worker_task_v2.ok';
+    $lock = $queueDir . '/_worker.lock';
+
+    $lockAge = PHP_INT_MAX;
+    if (is_file($lock)) $lockAge = time() - @filemtime($lock);
+    $hasMarker = is_file($marker);
+    if ($hasMarker && $lockAge <= 120) return true;
+
+    $setup = __DIR__ . '/lib/install_pdf_worker.ps1';
+    if (is_file($setup)) {
+        $ps = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+        $cmd = '"' . $ps . '" -NoProfile -ExecutionPolicy Bypass -File "'
+            . str_replace('/', '\\', $setup) . '" -TaskName "' . WORKER_TASK . '" 2>&1';
+        unset($out);
+        exec($cmd, $out, $rc);
+        if ($rc === 0) {
+            file_put_contents($marker, date('Y-m-d H:i:s'));
+            return true;
+        }
+        gen_log('注册/拉起 PDF worker 失败: rc=' . $rc . ' ' . implode(' ', $out));
+    }
+
+    /* 兜底：PowerShell 脚本缺失时，至少创建一个每分钟触发的交互任务 */
     $vbs = __DIR__ . '/lib/convert_task.vbs';
     if (!is_file($vbs)) {
         $phpExe = str_replace('/', '\\', PHP_CLI_PATH);
@@ -319,13 +353,21 @@ function ensure_worker_task()
             'CreateObject("WScript.Shell").Run """' . $phpExe . '"" -f ""' . $worker . '""", 0, False'
         );
     }
-    exec('schtasks /Query /TN "' . WORKER_TASK . '" 2>nul', $o, $rc);
-    if ($rc !== 0) {
-        $tr = '\\"C:\\Windows\\System32\\wscript.exe\\" \\"' . str_replace('/', '\\', $vbs) . '\\"';
-        $cmd = 'schtasks /Create /TN "' . WORKER_TASK . '" /TR "' . $tr . '" /SC ONCE /ST 23:59 /F';
-        exec($cmd, $o2, $rc2);
-        if ($rc2 !== 0) gen_log('创建计划任务失败: rc=' . $rc2 . ' ' . implode(' ', $o2));
+    $tr = '\\"C:\\Windows\\System32\\wscript.exe\\" \\"' . str_replace('/', '\\', $vbs) . '\\"';
+    $cmd = 'schtasks /Create /TN "' . WORKER_TASK . '" /TR "' . $tr
+        . '" /SC MINUTE /MO 1 /ST 00:00 /IT /F';
+    unset($out2);
+    exec($cmd . ' 2>&1', $out2, $rc2);
+    if ($rc2 !== 0) {
+        gen_log('创建计划任务失败: rc=' . $rc2 . ' ' . implode(' ', $out2));
+        return false;
     }
+
+    // 新建后立即触发一次，不必等下一分钟；worker 有 flock 单实例保护。
+    unset($out3);
+    exec('schtasks /Run /TN "' . WORKER_TASK . '" 2>&1', $out3, $rc3);
+    file_put_contents($marker, date('Y-m-d H:i:s'));
+    return true;
 }
 
 /* ============================ 入口 ============================ */

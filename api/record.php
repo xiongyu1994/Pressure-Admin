@@ -47,7 +47,9 @@ $path = record_docx_path($code, $insTime);
 @mkdir(dirname($path), 0777, true);
 
 // 缓存命中（文件存在且不比数据旧）直接输出，否则按模板现场生成
-$latest = max(strtotime($wo['update_time'] ?: '0'), strtotime($res['create_time'] ?: '0'));
+$latest = max(strtotime($wo['update_time'] ?: '0'), strtotime($res['create_time'] ?: '0'),
+    @filemtime(__DIR__ . '/lib/record_docx.php') ?: 0,
+    @filemtime(__DIR__ . '/uploads/tpl/tpl_check_record.docx') ?: 0);
 $needBuild = !is_file($path) || filemtime($path) < $latest;
 
 /** 校验记录 PDF 缓存路径：uploads/report/{YYYYMM}/{编号}_record.pdf */

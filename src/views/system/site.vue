@@ -1,4 +1,5 @@
 <script setup>
+import { notifyError } from '@/utils/apiError'
 import { ref, reactive, h, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { NButton, NSwitch, NSpace, NPopconfirm, NDescriptions, NDescriptionsItem } from 'naive-ui'
@@ -13,7 +14,7 @@ const loading = ref(false)
 const list = ref([])
 const total = ref(0)
 const page = ref(1)
-const pageSize = ref(15)
+const pageSize = ref(20)
 
 const filter = reactive({ name: '', manager: '', tel: '', status: null })
 
@@ -29,7 +30,7 @@ async function load() {
     list.value = data.list || []
     total.value = data.total || 0
   } catch (e) {
-    message.error(e.message || '加载站点列表失败')
+    notifyError(message, e, '加载站点列表失败')
   } finally {
     loading.value = false
   }
@@ -105,7 +106,7 @@ async function toggleStatus(row, v) {
     row.status = v
     message.success(`站点「${row.name}」已${v ? '开启' : '关闭'}`)
   } catch (e) {
-    message.error(e.message || '操作失败')
+    notifyError(message, e, '操作失败')
   } finally {
     row._statusLoading = false
   }
@@ -183,7 +184,7 @@ async function save() {
     showModal.value = false
     await load()
   } catch (e) {
-    message.error(e.message || '保存失败')
+    notifyError(message, e, '保存失败')
   } finally {
     saving.value = false
   }
@@ -195,7 +196,7 @@ async function removeRow(row) {
     message.success('已删除')
     await load()
   } catch (e) {
-    message.error(e.message || '删除失败')
+    notifyError(message, e, '删除失败')
   }
 }
 
@@ -215,27 +216,26 @@ onMounted(load)
 
 <template>
   <div class="page-card">
-    <n-form inline size="small" label-placement="left" style="margin-bottom: 12px" :show-feedback="false">
-      <n-space :size="16" align="center">
-        <n-form-item label="站点名称">
-          <n-input v-model:value="filter.name" placeholder="请输入" clearable style="width: 180px" @keyup.enter="search" />
-        </n-form-item>
-        <n-form-item label="负责人">
-          <n-input v-model:value="filter.manager" placeholder="请输入" clearable style="width: 180px" @keyup.enter="search" />
-        </n-form-item>
-        <n-form-item label="联系电话">
-          <n-input v-model:value="filter.tel" placeholder="请输入" clearable style="width: 180px" @keyup.enter="search" />
-        </n-form-item>
-        <n-form-item label="激活状态">
+    <n-form size="small" label-placement="left" :show-feedback="false" class="search-form">
+      <n-grid :cols="24" :x-gap="12" :y-gap="12">
+        <n-form-item-gi :span="8" label="站点名称">
+          <n-input v-model:value="filter.name" placeholder="请输入" clearable @keyup.enter="search" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="6" label="负责人">
+          <n-input v-model:value="filter.manager" placeholder="请输入" clearable @keyup.enter="search" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="6" label="联系电话">
+          <n-input v-model:value="filter.tel" placeholder="请输入" clearable @keyup.enter="search" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="8" label="激活状态">
           <n-select
             v-model:value="filter.status"
             placeholder="请选择"
             clearable
             :options="[{ label: '开启', value: 1 }, { label: '关闭', value: 0 }]"
-            style="width: 150px"
           />
-        </n-form-item>
-        <n-space :size="8">
+        </n-form-item-gi>
+        <n-gi :span="8" class="search-btns">
           <n-button type="primary" size="small" @click="search">
             <template #icon><n-icon><SearchIcon /></n-icon></template>
             查询
@@ -244,19 +244,19 @@ onMounted(load)
             <template #icon><n-icon><RefreshIcon /></n-icon></template>
             重置
           </n-button>
-        </n-space>
-      </n-space>
+        </n-gi>
+      </n-grid>
     </n-form>
 
     <div class="toolbar">
       <span></span>
       <n-space :size="8">
-        <n-button size="small" quaternary title="刷新" @click="load"><template #icon><n-icon><RefreshIcon /></n-icon></template></n-button>
         <n-button size="small" type="primary" v-perm="'system:site:add'" @click="openAdd">新增站点</n-button>
       </n-space>
     </div>
 
     <n-data-table
+      remote
       size="small"
       :columns="columns"
       :data="list"
@@ -270,7 +270,8 @@ onMounted(load)
         itemCount: total,
         pageSize,
         showSizePicker: true,
-        pageSizes: [15, 30, 50],
+        showQuickJumper: true,
+        pageSizes: [15, 30, 50, 100, 200, 300, 500],
         onChange: handlePageChange,
         onUpdatePageSize: handlePageSizeChange,
         prefix: ({ itemCount }) => `共 ${itemCount} 条`
@@ -323,10 +324,20 @@ onMounted(load)
 </template>
 
 <style lang="scss" scoped>
+.search-form {
+  padding-bottom: 4px;
+  border-bottom: 1px dashed #e5e5e5;
+  margin-bottom: 4px;
+}
+
+.search-btns {
+  display: flex;
+  gap: 10px;
+}
+
 .toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   margin-bottom: 10px;
 }
 </style>

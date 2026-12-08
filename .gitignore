@@ -6,3 +6,5 @@ api/uploads/commission/
 api/uploads/ledger/
 api/uploads/report/
 api/uploads/sign/
+dist_verify_echarts/
+dist_verify_full/

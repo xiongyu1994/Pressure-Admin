@@ -1,4 +1,5 @@
 <script setup>
+import { notifyError } from '@/utils/apiError'
 import { ref, reactive, computed, watch, h } from 'vue'
 import { useMessage } from 'naive-ui'
 import { NButton } from 'naive-ui'
@@ -65,7 +66,7 @@ async function load() {
     total.value = data.total || 0
     facets.value = data.facets || { equipTypes: [], mediaList: [], models: [] }
   } catch (e) {
-    message.error(e.message || '加载已有安全阀失败')
+    notifyError(message, e, '加载已有安全阀失败')
   } finally {
     loading.value = false
   }
@@ -354,6 +355,7 @@ defineExpose({ reload: load, stripValve, afterCopy, clearChecked })
     </div>
 
     <n-data-table
+      remote
       size="small"
       :columns="columns"
       :data="list"
@@ -371,7 +373,7 @@ defineExpose({ reload: load, stripValve, afterCopy, clearChecked })
         :item-count="total"
         show-quick-jumper
         show-size-picker
-        :page-sizes="[20, 50, 100, 200, 500]"
+        :page-sizes="[20, 50, 100, 200, 300, 500]"
         @update:page="onPageChange"
         @update:page-size="onPageSizeChange"
       />

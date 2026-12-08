@@ -1,4 +1,6 @@
 <script setup>
+import { Search as SearchIcon, Refresh as RefreshIcon } from '@vicons/ionicons5'
+import { notifyError } from '@/utils/apiError'
 import { ref, reactive, h, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
@@ -73,7 +75,7 @@ async function load() {
     total.value = data.total || 0
     checkedKeys.value = []
   } catch (e) {
-    message.error(e.message || '加载安全阀列表失败')
+    notifyError(message, e, '加载安全阀列表失败')
   } finally {
     loading.value = false
   }
@@ -202,7 +204,7 @@ async function handleConfirm(payload) {
       message.success('保存成功')
       load()
     } catch (e) {
-      message.error(e.message || '保存失败')
+      notifyError(message, e, '保存失败')
     }
   }
 }
@@ -221,7 +223,7 @@ async function batchDelete() {
     message.success(`已删除 ${res?.count ?? picked.length} 台安全阀`)
     load()
   } catch (e) {
-    message.error(e.message || '删除失败')
+    notifyError(message, e, '删除失败')
   }
 }
 
@@ -306,47 +308,53 @@ async function onFileChange(e) {
     if (res?.errors?.length) res.errors.forEach((m) => message.warning(m))
     load()
   } catch (err) {
-    message.error(err.message || '导入失败')
+    notifyError(message, err, '导入失败')
   }
 }
 </script>
 
 <template>
   <div class="page-card">
-    <n-form inline size="small" label-placement="left" :label-width="82" class="search-form">
-      <n-grid :cols="24" :x-gap="12" :y-gap="8">
-        <n-form-item-gi :span="5" label="出厂编号">
+    <n-form size="small" label-placement="left" :show-feedback="false" class="search-form">
+      <n-grid :cols="24" :x-gap="12" :y-gap="12">
+        <n-form-item-gi :span="6" label="出厂编号">
           <n-input v-model:value="filter.manuNo" placeholder="请输入" clearable @keyup.enter="search" />
         </n-form-item-gi>
-        <n-form-item-gi :span="5" label="设备类型">
+        <n-form-item-gi :span="6" label="设备类型">
           <n-select v-model:value="filter.equipType" placeholder="请选择" clearable :options="EQUIP_TYPES.map((v) => ({ label: v, value: v }))" />
         </n-form-item-gi>
-        <n-form-item-gi :span="5" label="设备代码">
+        <n-form-item-gi :span="6" label="设备代码">
           <n-input v-model:value="filter.idNo" placeholder="请输入" clearable @keyup.enter="search" />
         </n-form-item-gi>
-        <n-form-item-gi :span="5" label="安全阀型号">
+        <n-form-item-gi :span="6" label="安全阀型号">
           <n-input v-model:value="filter.vavleModel" placeholder="请输入" clearable @keyup.enter="search" />
         </n-form-item-gi>
-        <n-form-item-gi :span="4" label="工作介质">
+        <n-form-item-gi :span="6" label="工作介质">
           <n-select v-model:value="filter.workingMedia" placeholder="请选择" clearable :options="MEDIA.map((v) => ({ label: v, value: v }))" />
         </n-form-item-gi>
-        <n-form-item-gi :span="5" label="要求整定压力">
+        <n-form-item-gi :span="8" label="要求整定压力" >
           <n-input-number v-model:value="filter.setPress" placeholder="请输入" style="width: 100%">
             <template #suffix>MPa</template>
           </n-input-number>
         </n-form-item-gi>
-        <n-form-item-gi :span="7" label="检验日期">
+        <n-form-item-gi :span="8" label="检验日期">
           <n-date-picker v-model:value="filter.checkTimeRange" type="daterange" clearable style="width: 100%" />
         </n-form-item-gi>
-        <n-form-item-gi :span="7" label="下次检验日期">
+        <n-form-item-gi :span="8" label="下次检验日期">
           <n-date-picker v-model:value="filter.nextCheckTimeRange" type="daterange" clearable style="width: 100%" />
         </n-form-item-gi>
-        <n-form-item-gi :span="5" label="送检单位名称">
+        <n-form-item-gi :span="8" label="送检单位名称">
           <n-input v-model:value="filter.custName" placeholder="请输入" clearable @keyup.enter="search" />
         </n-form-item-gi>
-        <n-gi :span="24" class="search-btns">
-          <n-button type="primary" size="small" @click="search">查询</n-button>
-          <n-button size="small" @click="reset">重置</n-button>
+        <n-gi :span="8" class="search-btns">
+          <n-button type="primary" size="small" @click="search">
+            <template #icon><n-icon><SearchIcon /></n-icon></template>
+            查询
+          </n-button>
+          <n-button size="small" @click="reset">
+            <template #icon><n-icon><RefreshIcon /></n-icon></template>
+            重置
+          </n-button>
         </n-gi>
       </n-grid>
     </n-form>
@@ -361,12 +369,12 @@ async function onFileChange(e) {
         <n-button type="warning" size="small" v-perm="'valve:add'" @click="batchInspect">批量送检</n-button>
         <span v-if="checkedKeys.length" class="picked-tip">已选中 {{ checkedKeys.length }} 条数据</span>
       </n-space>
-      <span class="total-tip">共 {{ total }} 台</span>
     </div>
 
     <input ref="fileInput" type="file" accept=".xlsx,.xls,.csv" style="display: none" @change="onFileChange" />
 
     <n-data-table
+      remote
       size="small"
       :columns="columns"
       :data="list"
@@ -375,7 +383,7 @@ async function onFileChange(e) {
       v-model:checked-row-keys="checkedKeys"
       :scroll-x="1340"
       max-height="560"
-      :pagination="{ page, pageSize, itemCount: total, showSizePicker: true, pageSizes: [20, 50, 100], prefix: ({ itemCount }) => `共 ${itemCount} 条`, onChange: onPageChange, onUpdatePageSize: onPageSizeChange }"
+      :pagination="{ page, pageSize, itemCount: total, showSizePicker: true, showQuickJumper: true, pageSizes: [20, 50, 100, 200, 300, 500], prefix: ({ itemCount }) => `共 ${itemCount} 条`, onChange: onPageChange, onUpdatePageSize: onPageSizeChange }"
     />
 
     <ValveFormModal v-model:show="formShow" :valve="editing" :submit-perm="editing ? 'valve:list:edit' : 'valve:add:save'" @confirm="handleConfirm" />
@@ -400,9 +408,7 @@ async function onFileChange(e) {
 
 .search-btns {
   display: flex;
-  justify-content: flex-end;
   gap: 10px;
-  margin-top: 4px;
 }
 
 .toolbar {

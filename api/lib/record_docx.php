@@ -103,9 +103,11 @@ function build_record_docx($wo, $res)
     // 签名 PNG（无签名用透明占位图盖掉模板预置占位图）
     $blank = file_get_contents(__DIR__ . '/../uploads/tpl/_blank.png');
     $signPath = inspector_sign_path(isset($wo['inspector']) ? $wo['inspector'] : '');
-    $signBin = $signPath && is_file($signPath) ? file_get_contents($signPath) : $blank;
+    $signBin = $signPath && is_file($signPath)
+        ? signature_fit_png(file_get_contents($signPath)) : $blank;
     $secPath = approver_sign_path();
-    $secBin = $secPath && is_file($secPath) ? file_get_contents($secPath) : $blank;
+    $secBin = $secPath && is_file($secPath)
+        ? signature_fit_png(file_get_contents($secPath)) : $blank;
 
     $tmpDocx = $tmpDir . '/_tmp_rec_' . md5((string) ($wo['order_code'] ?? '') . microtime()) . '.docx';
     if (!copy($tpl, $tmpDocx)) { record_log('记录模板复制失败'); return ''; }
@@ -131,6 +133,7 @@ function build_record_docx($wo, $res)
         return null;
     };
     $newXml = apply_placeholders(normalize_placeholders($docXml), $resolve);
+    // 签名框沿用模板原始尺寸（与 C 端报告一致），仅做裁白归一化，不再放大
     $dom = new DOMDocument();
     if (@$dom->loadXML($newXml) !== true) {
         record_log('记录模板替换后 XML 非法');

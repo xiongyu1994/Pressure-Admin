@@ -76,11 +76,18 @@ function current_cuser($required = true)
     return null;
 }
 
-/** POST /c/login {account, password, deviceSn?} */
+/** GET /c/login/nonce —— C 端登录密码加密用的挑战值（短时效签名） */
+function api_c_login_nonce()
+{
+    ok(['nonce' => make_login_nonce()]);
+}
+
+/** POST /c/login {account, password, nonce?, deviceSn?} */
 function api_c_login()
 {
     $account  = trim((string) param('account', ''));
     $password = (string) param('password', '');
+    $nonce    = (string) param('nonce', '');
     $deviceSn = trim((string) param('deviceSn', ''));
 
     if ($account === '' || $password === '') err('请输入账号和密码');
@@ -94,7 +101,7 @@ function api_c_login()
             'SELECT * FROM sys_user WHERE account = ? AND is_del = 0 AND identity IN ' . B_INSPECTOR_IDENTITIES,
             [$account]
         );
-        if ($su && $su['password'] === md5($password)) {
+        if ($su && check_login_password($password, $su['password'], $nonce)) {
             if ((int) $su['status'] !== 1) err('账号已被停用，请联系管理员');
             $token = generate_token();
             // C 端 token 写独立列，不覆盖 B 端 login_token —— 同一账号可两端同时在线
@@ -121,7 +128,7 @@ function api_c_login()
         err('密码错误次数过多，账号已锁定，请 ' . $left . ' 分钟后再试');
     }
 
-    if (!$user || $user['password'] !== md5($password)) {
+    if (!$user || !check_login_password($password, $user['password'], $nonce)) {
         if ($user) {
             $fail = (int) $user['fail_count'] + 1;
             $upd = ['fail_count' => $fail];

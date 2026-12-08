@@ -1,17 +1,25 @@
 <?php
 /** 登录 / 登出 / 用户信息 */
 
+/** GET /login/nonce —— 登录密码加密用的挑战值（短时效签名） */
+function api_login_nonce()
+{
+    ok(['nonce' => make_login_nonce()]);
+}
+
 function api_login()
 {
     $account  = trim((string) param('account', ''));
     $password = (string) param('password', '');
+    $nonce    = (string) param('nonce', '');
 
     if ($account === '' || $password === '') {
         err('请输入账号和密码');
     }
 
     $user = q_one('SELECT * FROM sys_user WHERE account = ? AND is_del = 0', [$account]);
-    if (!$user || $user['password'] !== md5($password)) {
+    // 兼容：新前端传 md5(md5(密码)+nonce)，老前端仍传明文 md5
+    if (!$user || !check_login_password($password, $user['password'], $nonce)) {
         err('账号或密码错误');
     }
     if ((int) $user['status'] !== 1) {

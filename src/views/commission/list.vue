@@ -1,4 +1,5 @@
 <script setup>
+import { Search as SearchIcon, Refresh as RefreshIcon } from '@vicons/ionicons5'
 import { ref, reactive, computed, h, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { NProgress, useMessage } from 'naive-ui'
@@ -6,6 +7,7 @@ import { NButton, NSpace, NTag, NPopconfirm } from 'naive-ui'
 import QRCode from 'qrcode'
 import { useBusinessStore, COMMISSION_STATUS, COMMISSION_STATUS_OPTIONS } from '@/store/business'
 import { hasPerm } from '@/utils/permission'
+import { notifyQueryError, notifyError } from '@/utils/apiError'
 import { printPdfUrl } from '@/utils/print'
 import { API_BASE } from '@/utils/request'
 import CommissionDetail from '@/components/commission/CommissionDetail.vue'
@@ -18,10 +20,11 @@ const store = useBusinessStore()
 /* 进入本页只查本页需要的接口：委托单列表 + 使用单位下拉 */
 const pagination = reactive({
   page: 1,
-  pageSize: 15,
+  pageSize: 20,
   itemCount: 0,
   showSizePicker: true,
-  pageSizes: [15, 20, 30, 60, 100],
+  showQuickJumper: true,
+  pageSizes: [15, 20, 30, 60, 100, 200, 300, 500],
   prefix: ({ itemCount }) => `共 ${itemCount} 条`,
   onChange: (page) => {
     pagination.page = page
@@ -40,6 +43,9 @@ watch(
     pagination.itemCount = v
   }
 )
+
+/** 表格勾选（批量删除）：行 key 为委托单 id，翻页/查询后清空避免误删 */
+const checkedRowKeys = ref([])
 
 /** 时间戳 → YYYY-MM-DD（本地时区） */
 function fmtDay(ts) {
@@ -72,13 +78,17 @@ function loadLastUsedCode() {
 }
 
 async function doFetch() {
+  let ok = false
+  checkedRowKeys.value = []
   try {
     await store.fetchCommissions(queryParams())
+    ok = true
   } catch (e) {
-    /* 错误提示由 request 统一处理 */
+    notifyQueryError(message, e)
   }
   // 每次列表刷新（新增/查询/重置/分页/排序）同步刷新「编号已用至」提示
   loadLastUsedCode()
+  return ok
 }
 
 onMounted(() => {
@@ -103,8 +113,8 @@ const statusOptions = [
 
 async function doSearch() {
   pagination.page = 1
-  await doFetch()
-  message.success('查询完成')
+  // 请求失败（后端未连接 / 接口 404）时不提示「查询完成」
+  if (await doFetch()) message.success('查询完成')
 }
 
 async function resetSearch() {
@@ -149,7 +159,7 @@ const baseColumns = [
     title: '操作',
     key: 'actions',
     fixed: 'left',
-    width: 250,
+    width: 180,
     render(row) {
       const ops = []
       if (hasPerm('commission:list:edit')) {
@@ -257,7 +267,7 @@ const baseColumns = [
       return h(NTag, { type: s.type, size: 'small', bordered: false }, { default: () => s.label })
     }
   },
-  {
+  /**{
     title: '预检',
     key: 'precheck',
     width: 70,
@@ -266,14 +276,10 @@ const baseColumns = [
         ? h(NTag, { type: 'success', size: 'small', bordered: false }, { default: () => '已预检' })
         : h(NTag, { size: 'small', bordered: false }, { default: () => '未预检' })
     }
-  },
+  },**/
   { title: '委托单号', key: 'code', width: 132, sorter: 'default' },
   { title: '使用单位', key: 'custName', minWidth: 180, ellipsis: { tooltip: true } },
-  { title: '使用单位地址', key: 'address', minWidth: 150, ellipsis: { tooltip: true } },
   { title: '单位联系人', key: 'client', width: 100 },
-  { title: '单位电话', key: 'clientTel', width: 120 },
-  { title: '委托人', key: 'contact', width: 90 },
-  { title: '委托人电话', key: 'contactTel', width: 120 },
   { title: '检验单位', key: 'examName', width: 150, ellipsis: { tooltip: true } },
   {
     title: '校验编号',
@@ -304,22 +310,6 @@ const baseColumns = [
       ])
     }
   },
-  {
-    title: '待检阀门',
-    key: 'pendingValveCount',
-    width: 100,
-    align: 'center',
-    render(row) {
-      const n = row.pendingValveCount || 0
-      return h(
-        NTag,
-        { size: 'small', bordered: false, type: n > 0 ? 'warning' : 'success' },
-        { default: () => (n > 0 ? `${n} 台` : '无') }
-      )
-    }
-  },
-  // 固定在右侧：列较多需横向滚动时，委托日期始终完整可见
-  { title: '委托日期', key: 'createTime', width: 150, fixed: 'right', sorter: 'default' }
 ]
 
 /* ---------------- 列宽拖拽伸缩 ---------------- */
@@ -330,20 +320,17 @@ const colWidths = reactive({
   precheck: 70,
   code: 132,
   custName: 180,
-  address: 150,
   client: 100,
-  clientTel: 120,
-  contact: 90,
-  contactTel: 120,
   examName: 150,
   completedNum: 210,
   reportDone: 110,
-  pendingValveCount: 100,
   createTime: 150
 })
 
 /** 表格总宽 = 各列宽之和，拖宽某列时表格同步加宽 */
-const tableScrollX = computed(() => Object.values(colWidths).reduce((a, b) => a + b, 0))
+const tableScrollX = computed(() =>
+  Object.values(colWidths).reduce((a, b) => a + b, 0) + (hasPerm('commission:list:delete') ? 44 : 0)
+)
 
 /** 鼠标按下拖拽条：按横向位移实时改列宽（最小 60px） */
 function startResize(e, key) {
@@ -381,7 +368,12 @@ function withResizer(col) {
   }
 }
 
-const columns = computed(() => baseColumns.map(withResizer))
+/** 有删除权限才显示勾选列；勾选列固定左侧且不参与列宽拖拽 */
+const selectionColumns = [{ type: 'selection', fixed: 'left', width: 44 }]
+const columns = computed(() => [
+  ...(hasPerm('commission:list:delete') ? selectionColumns : []),
+  ...baseColumns.map(withResizer)
+])
 
 /* ---------------- 行操作 ---------------- */
 const detailShow = ref(false)
@@ -413,7 +405,7 @@ async function passRow(row) {
     await store.approveCommission(row.id)
     message.success(`委托单「${row.code}」审核通过，已生成检验工单`)
   } catch (e) {
-    message.error(e.message || '审核失败')
+    notifyError(message, e, '审核失败')
   }
 }
 
@@ -422,7 +414,27 @@ async function deleteRow(row) {
     await store.removeCommission(row.id)
     message.success('删除成功')
   } catch (e) {
-    message.error(e.message || '删除失败')
+    notifyError(message, e, '删除失败')
+  }
+}
+
+/** 批量删除：勾选行 → 一次请求软删除，完成后清空勾选 */
+const batchDeleting = ref(false)
+async function batchDelete() {
+  const ids = checkedRowKeys.value.map((k) => Number(k)).filter(Boolean)
+  if (!ids.length) {
+    message.warning('请先勾选要删除的委托单')
+    return
+  }
+  batchDeleting.value = true
+  try {
+    await store.batchRemoveCommissions(ids)
+    checkedRowKeys.value = []
+    message.success(`已删除 ${ids.length} 条委托单`)
+  } catch (e) {
+    notifyError(message, e, '批量删除失败')
+  } finally {
+    batchDeleting.value = false
   }
 }
 
@@ -448,7 +460,7 @@ async function openSign(row) {
     stopSignPoll()
     signTimer = setInterval(() => checkSign(false), 3000)
   } catch (e) {
-    message.error(e.message || '获取签名二维码失败')
+    notifyError(message, e, '获取签名二维码失败')
     signShow.value = false
   } finally {
     signLoading.value = false
@@ -478,7 +490,7 @@ async function checkSign(manual) {
       message.info('尚未收到手机签名，请在手机上完成签名提交')
     }
   } catch (e) {
-    if (manual) message.error(e.message || '查询签名状态失败')
+    if (manual) notifyError(message, e, '查询签名状态失败')
   }
 }
 
@@ -532,7 +544,7 @@ async function confirmPrecheck() {
     loadLastUsedCode()
   } catch (e) {
     // 流水号重复 / 未完成签名等后端校验失败在此提示
-    message.error(e.message || '提交失败')
+    notifyError(message, e, '提交失败')
   } finally {
     precheckLoading.value = false
   }
@@ -543,7 +555,7 @@ async function payRow(row) {
     await store.setPaid(row.id)
     message.success(`委托单「${row.code}」已登记付费`)
   } catch (e) {
-    message.error(e.message || '操作失败')
+    notifyError(message, e, '操作失败')
   }
 }
 
@@ -566,7 +578,7 @@ async function confirmPrintCommission() {
     await printPdfUrl(`${API_BASE}/commission_docx.php?id=${row.id}&fmt=pdf`, `安全阀校验委托单_${row.code}`)
     printShow.value = false
   } catch (e) {
-    message.error(e.message || '打印失败')
+    notifyError(message, e, '打印失败')
   } finally {
     printLoading.value = false
   }
@@ -596,7 +608,7 @@ async function downloadCommissionXlsx() {
     message.success(`已下载「${row.code}」委托单`)
     printShow.value = false
   } catch (e) {
-    message.error(e.message || '下载失败')
+    notifyError(message, e, '下载失败')
   } finally {
     printLoading.value = false
   }
@@ -623,7 +635,7 @@ async function confirmReject() {
     rejectShow.value = false
     message.success('已退回')
   } catch (e) {
-    message.error(e.message || '退回失败')
+    notifyError(message, e, '退回失败')
   }
 }
 
@@ -633,32 +645,63 @@ const unitOptions = computed(() => store.units.map((u) => ({ label: u.name, valu
 
 <template>
   <div class="page-card">
-    <n-form inline :show-feedback="false" label-placement="left" class="filter-bar">
-      <n-form-item label="申请单号">
-        <n-input v-model:value="filters.code" placeholder="请输入委托单号" clearable style="width: 150px" />
-      </n-form-item>
-      <n-form-item label="使用单位">
-        <n-select v-model:value="filters.custId" :options="unitOptions" filterable clearable placeholder="全部" style="width: 200px" />
-      </n-form-item>
-      <n-form-item label="委托人">
-        <n-input v-model:value="filters.contact" placeholder="请输入委托人" clearable style="width: 130px" />
-      </n-form-item>
-      <n-form-item label="状态">
-        <n-select v-model:value="filters.status" :options="statusOptions" style="width: 110px" />
-      </n-form-item>
-      <n-form-item label="委托日期">
-        <n-date-picker v-model:value="filters.dateRange" type="daterange" clearable style="width: 240px" />
-      </n-form-item>
-      <n-form-item>
-        <n-space>
-          <n-button type="primary" size="small" @click="doSearch">查询</n-button>
-          <n-button size="small" @click="resetSearch">重置</n-button>
-          <n-button size="small" type="primary" v-perm="'commission:list:add'" @click="addShow = true">新增</n-button>
-        </n-space>
-      </n-form-item>
+    <n-form size="small" label-placement="left" :show-feedback="false" class="search-form">
+      <n-grid :cols="24" :x-gap="12" :y-gap="12">
+        <n-form-item-gi :span="8" label="申请单号">
+          <n-input v-model:value="filters.code" placeholder="请输入" clearable @keyup.enter="doSearch" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="8" label="使用单位">
+          <n-select v-model:value="filters.custId" :options="unitOptions" filterable clearable placeholder="全部" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="8" label="委托人">
+          <n-input v-model:value="filters.contact" placeholder="请输入" clearable @keyup.enter="doSearch" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="8" label="状态">
+          <n-select v-model:value="filters.status" :options="statusOptions" />
+        </n-form-item-gi>
+        <n-form-item-gi :span="8" label="委托日期">
+          <n-date-picker v-model:value="filters.dateRange" type="daterange" clearable style="width: 100%" />
+        </n-form-item-gi>
+        <n-gi :span="8" class="search-btns">
+          <n-button type="primary" size="small" @click="doSearch">
+            <template #icon><n-icon><SearchIcon /></n-icon></template>
+            查询
+          </n-button>
+          <n-button size="small" @click="resetSearch">
+            <template #icon><n-icon><RefreshIcon /></n-icon></template>
+            重置
+          </n-button>
+        </n-gi>
+      </n-grid>
     </n-form>
 
-    <div v-if="lastUsedCode" class="serial-hint">编号已用至 <span>{{ lastUsedCode }}</span></div>
+    
+
+    <div class="toolbar">
+      <n-space align="center">
+        <n-button size="small" type="primary" v-perm="'commission:list:add'" @click="addShow = true">新增</n-button>
+        <n-popconfirm
+          :disabled="!checkedRowKeys.length"
+          :positive-button-props="{ type: 'error' }"
+          @positive-click="batchDelete"
+        >
+          <template #trigger>
+            <n-button
+              size="small"
+              type="error"
+              ghost
+              :disabled="!checkedRowKeys.length"
+              :loading="batchDeleting"
+              v-perm="'commission:list:delete'"
+            >
+              批量删除<span v-if="checkedRowKeys.length">（{{ checkedRowKeys.length }}）</span>
+            </n-button>
+          </template>
+          确定删除选中的 {{ checkedRowKeys.length }} 条委托单吗？关联的检验工单也会一并删除。
+        </n-popconfirm>
+        <div v-if="lastUsedCode" class="serial-hint">编号已用至 <span>{{ lastUsedCode }}</span></div>
+      </n-space>
+    </div>
 
     <n-data-table
       remote
@@ -666,6 +709,7 @@ const unitOptions = computed(() => store.units.map((u) => ({ label: u.name, valu
       :data="list"
       :loading="store.loading.commissions"
       :row-key="(r) => r.id"
+      v-model:checked-row-keys="checkedRowKeys"
       :scroll-x="tableScrollX"
       :pagination="pagination"
       @update:sorter="handleSorter"
@@ -754,13 +798,25 @@ const unitOptions = computed(() => store.units.map((u) => ({ label: u.name, valu
 </template>
 
 <style lang="scss" scoped>
-.filter-bar {
-  row-gap: 8px;
-  margin-bottom: 10px;
+.search-form {
+  padding-bottom: 4px;
+  border-bottom: 1px dashed #e5e5e5;
+  margin-bottom: 4px;
+}
+
+.search-btns {
+  display: flex;
+  gap: 10px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px 0;
 }
 
 .serial-hint {
-  margin: -2px 0 10px;
   font-size: 14px;
   span {
     margin:0 4px;

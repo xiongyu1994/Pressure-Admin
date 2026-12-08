@@ -1,4 +1,5 @@
 <script setup>
+import { notifyError } from '@/utils/apiError'
 import { ref, reactive, h, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { NButton, NSwitch, NSpace, NTag, NPopconfirm } from 'naive-ui'
@@ -10,7 +11,7 @@ const message = useMessage()
 const menuStore = useMenuStore()
 
 onMounted(() => {
-  menuStore.fetchMenus(true).catch((e) => message.error(e.message || '加载菜单配置失败'))
+  menuStore.fetchMenus(true).catch((e) => notifyError(message, e, '加载菜单配置失败'))
 })
 
 const columns = [
@@ -123,7 +124,7 @@ async function handleToggle(row) {
     await menuStore.toggleVisible(row.id)
     message.success(`菜单「${row.title}」已${next ? '显示' : '隐藏'}`)
   } catch (e) {
-    message.error(e.message || '操作失败')
+    notifyError(message, e, '操作失败')
   }
 }
 
@@ -150,7 +151,7 @@ async function save() {
     }
     showModal.value = false
   } catch (e) {
-    message.error(e.message || '保存失败')
+    notifyError(message, e, '保存失败')
   } finally {
     saving.value = false
   }
@@ -161,7 +162,7 @@ async function removeMenu(row) {
     await menuStore.removeMenu(row.id)
     message.success('删除成功')
   } catch (e) {
-    message.error(e.message || '删除失败')
+    notifyError(message, e, '删除失败')
   }
 }
 

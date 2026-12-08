@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
 import { NIcon } from 'naive-ui'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import { ChevronUpOutline, ChevronDownOutline } from '@/utils/icons'
 import { WORKORDER_STATUS, TEST_STATUS, MAINTAIN_ITEM, MAINTAIN_OTHER_EMPTY } from '@/store/business'
 
