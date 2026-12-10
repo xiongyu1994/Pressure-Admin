@@ -119,12 +119,12 @@ const baseColumns = [
   { title: '工作压力MPa', key: 'workingPress', width: 105 },
   { title: '要求整定压力MPa', key: 'setPress', width: 135 },
   { title: '安装位置', key: 'tagNo', width: 120, ellipsis: { tooltip: true } },
-  { title: '工作介质', key: 'workingMedia', width: 90 },
-  { title: '制造单位', key: 'manufacturer', width: 130, ellipsis: { tooltip: true } },
+  { title: '工作介质', key: 'workingMedia', width: 110, ellipsis: { tooltip: true } },
+  { title: '制造单位', key: 'manufacturer', width: 160, ellipsis: { tooltip: true } },
   { title: '整定压力范围', key: 'pressRange', width: 120, render: (r) => pressRangeText(r) },
-  { title: '制造许可证号', key: 'licenseNo', width: 130, ellipsis: { tooltip: true } },
+  { title: '制造许可证号', key: 'licenseNo', width: 150, ellipsis: { tooltip: true } },
   { title: '密封试验压力MPa', key: 'tightnessPress', width: 135 },
-  { title: '设备代码', key: 'idNo', width: 120, render: (r) => dash(r.idNo) },
+  { title: '设备代码', key: 'idNo', width: 140, ellipsis: { tooltip: true }, render: (r) => dash(r.idNo) },
   { title: '设计压力MPa', key: 'designPress', width: 110, render: (r) => dash(r.designPress) }
 ]
 
@@ -300,7 +300,49 @@ async function saveCode() {
   }
 }
 
-/* ---------- 打印标签 ---------- */
+/* ---------- 打印标签（CODE128 条码标签） ---------- */
+/** CODE128 各符号的条空宽度序列，索引 0~102 为数据、103~105 起始符、106 结束符 */
+const CODE128_PATTERNS = [
+  '212222','222122','222221','121223','121322','131222','122213','122312','132212','221213',
+  '221312','231212','112232','122132','122231','113222','123122','123221','223211','221132',
+  '221231','213212','223112','312131','311222','321122','321221','312212','322112','322211',
+  '212123','212321','232121','111323','131123','131321','112313','132113','132311','211313',
+  '231113','231311','112133','112331','132131','113123','113321','133121','313121','211331',
+  '231131','213113','213311','213131','311123','311321','331121','312113','312311','332111',
+  '314111','221411','431111','111224','111422','121124','121421','141122','141221','112214',
+  '112412','122114','122411','142112','142211','241211','221114','413111','241112','134111',
+  '111242','121142','121241','114212','124112','124211','411212','421112','421211','212141',
+  '214121','412121','111143','111341','131141','114113','114311','411113','411311','113141',
+  '114131','311141','411131','211412','211214','211232','2331112'
+]
+
+/** 生成 CODE128-B 一维条码的内联 SVG（纯前端，无第三方依赖） */
+function code128Svg(text) {
+  const raw = String(text ?? '')
+  const values = [104] // START B
+  for (const ch of raw) {
+    const c = ch.charCodeAt(0)
+    if (c >= 32 && c <= 126) values.push(c - 32)
+  }
+  let check = 104
+  values.slice(1).forEach((v, i) => { check += v * (i + 1) })
+  values.push(check % 103) // 校验位
+  values.push(106) // STOP
+  const BAR_H = 40 // 条高（模块单位）：与固定显示高度配合，锁定每模块物理宽度
+  let x = 0
+  const bars = []
+  values.forEach((v) => {
+    const p = CODE128_PATTERNS[v] || CODE128_PATTERNS[0]
+    for (let i = 0; i < p.length; i++) {
+      const w = p.charCodeAt(i) - 48
+      if (i % 2 === 0) bars.push(`<rect x="${x}" y="0" width="${w}" height="${BAR_H}" fill="#000"/>`)
+      x += w
+    }
+  })
+  // 不使用 preserveAspectRatio="none"，让条码按 viewBox 比例自然渲染，条纹宽度恒定
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${x} ${BAR_H}">${bars.join('')}</svg>`
+}
+
 function printLabels() {
   const list = valves.value
   if (!list.length) {
@@ -309,29 +351,41 @@ function printLabels() {
   }
   const esc = (s) =>
     String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+  const total = list.length
   const labels = list
-    .map(
-      (v) => `
+    .map((v, i) => {
+      const orderCode = v.orderCode || ''
+      const wtdCode = view.value?.code || ''
+      // 单号为空时用委托单号生成条码，避免空内容导致条码只有几个符号、过窄无法扫码
+      const barCode = orderCode || wtdCode || ''
+      const setPress = v.setPress === null || v.setPress === undefined || v.setPress === ''
+        ? '-'
+        : Number(v.setPress).toFixed(2)
+      return `
       <div class="label">
-        <div class="cust">${esc(view.value?.custName)}</div>
-        <table>
-          <tr><td class="k">校验编号</td><td>${esc(v.orderCode || '-')}</td><td class="k">出厂编号</td><td>${esc(v.manuNo || '-')}</td></tr>
-          <tr><td class="k">安全阀型号</td><td>${esc(v.vavleModel || '-')}</td><td class="k">整定压力</td><td>${esc(v.setPress || '-')} MPa</td></tr>
-          <tr><td class="k">公称通径</td><td>${esc(v.diameterNominal || '-')} mm</td><td class="k">校验日期</td><td>${esc(view.value?.signTime || '').slice(0, 10)}</td></tr>
-        </table>
+        <div class="barcode">${barCode ? code128Svg(barCode) : ''}</div>
+        <div class="ln code">${esc(orderCode || '-')}</div>
+        <div class="ln">${esc(wtdCode || '-')}</div>
+        <div class="ln">要求整定压力: ${setPress}MPa ${i + 1}/${total}</div>
+        <div class="ln">产品编号: ${esc(v.manuNo || '-')}</div>
+        <div class="ln cust">${esc(view.value?.custName || '')}</div>
       </div>`
-    )
+    })
     .join('')
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>打印标签 - ${esc(view.value?.code)}</title>
     <style>
-      body { font-family: 'Microsoft YaHei', sans-serif; padding: 12px; }
-      .label { width: 320px; border: 1px solid #333; margin: 0 12px 12px 0; display: inline-block; page-break-inside: avoid; }
-      .cust { text-align: center; font-size: 14px; font-weight: bold; padding: 6px 4px; border-bottom: 1px solid #333; }
-      table { width: 100%; border-collapse: collapse; font-size: 12px; }
-      td { border: 1px solid #333; padding: 4px 6px; }
-      td.k { color: #555; width: 68px; background: #f5f5f5; }
-      @media print { body { padding: 0 } }
-    </style></head><body>${labels}
+      @page { size: A4; margin: 8mm; }
+      body { font-family: SimSun, '宋体', serif; margin: 0; }
+      .sheet { display: flex; flex-direction: column; gap: 2mm; }
+      .label { width: 48mm; height: 34mm; box-sizing: border-box; padding: 2mm 1.5mm;
+        border: 1px dashed #ccc; display: flex; flex-direction: column; align-items: center;
+        page-break-inside: avoid; break-inside: avoid; }
+      .barcode { width: 100%; margin-bottom: 1.5mm; text-align: center; }
+      .barcode svg { display: inline-block; height: 11mm; width: auto; max-width: 100%; }
+      .ln { font-size: 9pt; line-height: 3.8mm; white-space: nowrap; text-align: center; }
+      .ln.code { letter-spacing: 0.5px; }
+      @media print { .label { border: none } }
+    </style></head><body><div class="sheet">${labels}</div>
     <script>window.onload = () => window.print()<\/script></body></html>`
   const w = window.open('', '_blank')
   w.document.write(html)
@@ -622,7 +676,7 @@ function printLabels() {
               :data="valves"
               :row-key="(r) => r.id"
               max-height="360"
-              :scroll-x="2000"
+              :scroll-x="2100"
             />
           </div>
         </div>

@@ -24,15 +24,15 @@ const filtered = computed(() =>
 
 const columns = [
   { type: 'selection' },
-  { title: '出厂编号', key: 'manuNo', width: 100 },
-  { title: '安全阀型号', key: 'vavleModel', width: 150 },
-  { title: '工作介质', key: 'workingMedia', width: 90 },
+  { title: '出厂编号', key: 'manuNo', width: 140, ellipsis: { tooltip: true } },
+  { title: '安全阀型号', key: 'vavleModel', width: 170, ellipsis: { tooltip: true } },
+  { title: '工作介质', key: 'workingMedia', width: 110, ellipsis: { tooltip: true } },
   { title: '要求整定压力MPa', key: 'setPress', width: 130 },
   { title: '工作压力MPa', key: 'workingPress', width: 110 },
   { title: '密封试验压力MPa', key: 'tightnessPress', width: 130 },
-  { title: '安装位置', key: 'tagNo', width: 90 },
-  { title: '设备代码', key: 'idNo', width: 110 },
-  { title: '制造单位', key: 'manufacturer', ellipsis: { tooltip: true } }
+  { title: '安装位置', key: 'tagNo', width: 130, ellipsis: { tooltip: true } },
+  { title: '设备代码', key: 'idNo', width: 140, ellipsis: { tooltip: true } },
+  { title: '制造单位', key: 'manufacturer', width: 200, ellipsis: { tooltip: true } }
 ]
 
 function handleConfirm() {
@@ -62,6 +62,7 @@ function handleConfirm() {
       :columns="columns"
       :data="filtered"
       :row-key="(r) => r.id"
+      :scroll-x="1300"
       max-height="380"
     />
   </n-modal>

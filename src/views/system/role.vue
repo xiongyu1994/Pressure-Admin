@@ -52,8 +52,8 @@ const parentMap = {}
 })(permTree)
 
 const columns = [
-  { title: '角色名称', key: 'label', width: 140 },
-  { title: '角色标识', key: 'name', width: 120 },
+  { title: '角色名称', key: 'label', width: 140, ellipsis: { tooltip: true } },
+  { title: '角色标识', key: 'name', width: 120, ellipsis: { tooltip: true } },
   {
     title: '权限数',
     key: 'permissions',

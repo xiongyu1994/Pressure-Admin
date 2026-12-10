@@ -216,19 +216,19 @@ const columns = computed(() => {
     cols.push({ title: '退回原因', key: 'rejectReason',   minWidth: 160, ellipsis: { tooltip: true } })
   }
   cols.push(
-    { title: '检验编号', key: 'orderCode', width: 110, fixed: 'left', sorter: 'default' },
+    { title: '检验编号', key: 'orderCode', width: 130, fixed: 'left', sorter: 'default', ellipsis: { tooltip: true } },
     { title: '要求整定压力MPa', key: 'setPress', width: 130, sorter: 'default' }
   )
   if (props.showInspector) {
     cols.push(
-      { title: '校验人', key: 'inspector', width: 90 },
+      { title: '校验人', key: 'inspector', width: 100, ellipsis: { tooltip: true } },
       { title: '校验时间', key: 'inspectorTime', width: 150 }
     )
   }
   cols.push(
     { title: '状态时间', key: 'updateTime', width: 150, sorter: 'default' },
-    { title: '委托单号', key: 'code', width: 132, sorter: 'default' },
-    { title: '出厂编号', key: 'manuNo', width: 100 }
+    { title: '委托单号', key: 'code', width: 150, sorter: 'default', ellipsis: { tooltip: true } },
+    { title: '出厂编号', key: 'manuNo', width: 120, ellipsis: { tooltip: true } }
   )
   visibleExtra.value.forEach((k) => {
     const def = extraFieldMap[k]

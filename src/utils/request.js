@@ -28,9 +28,10 @@ export function getToken() {
 }
 
 /**
- * 后端地址：phpstudy 站点目录 WWW/inspection-api（部署后无需修改）
- * 路由采用伪静态形式（.htaccess 已配置），如 http://localhost/inspection-api/system/menu/list
- * 如需换服务器/端口，可在 .env.local 中配置 VITE_API_BASE
+ * 后端地址：由环境变量 VITE_API_BASE 决定，按运行模式自动切换（见 .env.development / .env.test / .env.production）
+ *   - npm run dev / dev:test     本地开发，分别连本地 phpstudy 或云端测试服务器
+ *   - npm run build:local / build:test / build  打包，分别连本地 / 测试 / 云端同域
+ * 路由采用伪静态形式（.htaccess / nginx 已配置），如 {API_BASE}/system/menu/list
  */
 const API_BASE = (import.meta.env.VITE_API_BASE || 'http://localhost/inspection-api').replace(/\/+$/, '')
 

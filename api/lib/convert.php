@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/office_to_pdf.php';
+
 /** docx → PDF 队列转换（共用库，被 report.php / record.php 调用）
  *
  *  为什么走 worker：Apache(php-cgi) 会话下 WPS/Word COM 激活失败（0x80040154），
@@ -55,6 +57,13 @@ function convert_ensure_worker_task()
  */
 function convert_file_via_worker($srcPath, $pdfPath, $title, $kind = 'docx', $orderCode = '', $unlinkSrc = true)
 {
+    // Linux 云端使用 LibreOffice headless；Windows 本地保留原有 COM worker 流程
+    if (!office_to_pdf_is_windows()) {
+        $ok = office_to_pdf($srcPath, $pdfPath, $title, 'convert_log');
+        if ($unlinkSrc && $ok) @unlink($srcPath);
+        return $ok;
+    }
+
     // 队列目录固定为 uploads/report/_queue（convert_worker.php 只扫描这里），与源文件所在位置无关
     $queueDir = dirname(__DIR__) . '/uploads/report/_queue';
     @mkdir($queueDir, 0777, true);

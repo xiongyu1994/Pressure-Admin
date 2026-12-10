@@ -277,9 +277,9 @@ const baseColumns = [
         : h(NTag, { size: 'small', bordered: false }, { default: () => '未预检' })
     }
   },**/
-  { title: '委托单号', key: 'code', width: 132, sorter: 'default' },
+  { title: '委托单号', key: 'code', width: 150, sorter: 'default', ellipsis: { tooltip: true } },
   { title: '使用单位', key: 'custName', minWidth: 180, ellipsis: { tooltip: true } },
-  { title: '单位联系人', key: 'client', width: 100 },
+  { title: '单位联系人', key: 'client', width: 120, ellipsis: { tooltip: true } },
   { title: '检验单位', key: 'examName', width: 150, ellipsis: { tooltip: true } },
   {
     title: '校验编号',
@@ -318,9 +318,9 @@ const colWidths = reactive({
   actions: 250,
   status: 100,
   precheck: 70,
-  code: 132,
+  code: 150,
   custName: 180,
-  client: 100,
+  client: 120,
   examName: 150,
   completedNum: 210,
   reportDone: 110,

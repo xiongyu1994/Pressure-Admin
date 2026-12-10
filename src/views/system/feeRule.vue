@@ -153,9 +153,9 @@ const columns = [
       })
     }
   },
-  { title: '接口类型', key: 'portType', width: 100 },
-  { title: '规则', key: 'rule', minWidth: 340, render: ruleText },
-  { title: '费用计算公式', key: 'formula', width: 130 },
+  { title: '接口类型', key: 'portType', width: 110, ellipsis: { tooltip: true } },
+  { title: '规则', key: 'rule', minWidth: 340, ellipsis: { tooltip: true }, render: ruleText },
+  { title: '费用计算公式', key: 'formula', width: 150, ellipsis: { tooltip: true } },
   { title: '收费文件编号', key: 'fileNo', width: 200, ellipsis: { tooltip: true } }
 ]
 
@@ -326,7 +326,7 @@ onMounted(load)
         :data="list"
         :loading="loading"
         :row-key="(r) => r.id"
-        :scroll-x="1000"
+        :scroll-x="1100"
         max-height="480"
         :pagination="{
           page,

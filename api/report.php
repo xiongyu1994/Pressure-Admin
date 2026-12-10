@@ -23,6 +23,7 @@ require __DIR__ . '/config.php';
 require __DIR__ . '/lib/db.php';
 require __DIR__ . '/lib/phpqrcode.php';
 require_once __DIR__ . '/lib/docx_tpl.php';   // docx 模板填充共用工具（校验记录 record.php 也用）
+require_once __DIR__ . '/lib/office_to_pdf.php'; // Linux 云端 LibreOffice 转换；Windows 仍走原 worker
 
 /** php.exe 路径（worker/VBS 用）：Web 下 PHP_BINARY 通常是 php-cgi.exe，取同目录的 php.exe */
 if (!defined('PHP_CLI_PATH')) {
@@ -76,9 +77,12 @@ function output_pdf_frame($pdfUrl)
     exit;
 }
 
-/** 报告访问基地址（手机扫码可达）：优先 SERVER_ADDR（非回环），否则解析本机 hostname */
+/** 报告访问基地址（手机扫码可达）：优先 SIGN_BASE_URL（公网地址），否则沿用原局域网逻辑 */
 function report_base_url()
 {
+    if (defined('SIGN_BASE_URL') && SIGN_BASE_URL) {
+        return rtrim(SIGN_BASE_URL, '/');
+    }
     $ip = (!empty($_SERVER['SERVER_ADDR']) && $_SERVER['SERVER_ADDR'] !== '127.0.0.1' && $_SERVER['SERVER_ADDR'] !== '::1')
         ? $_SERVER['SERVER_ADDR']
         : gethostbyname(gethostname());
@@ -279,6 +283,13 @@ function generate_pdf($wo, $res, $pdfPath)
     if ($tmpDocx === '' || !is_file($tmpDocx)) return false;
     $tmpDir = dirname($tmpDocx);
 
+    // Linux 云端使用 LibreOffice headless；Windows 本地保留原有 COM worker 流程
+    if (!office_to_pdf_is_windows()) {
+        $ok = office_to_pdf($tmpDocx, $pdfPath, '武汉翼华校验报告', 'gen_log');
+        if ($ok) @unlink($tmpDocx);
+        return $ok;
+    }
+
     // 6. 队列 + 常驻 worker 转 PDF
     //    Apache(php-cgi) 会话下 WPS/Word COM 激活失败（0x80040154），
     //    实测计划任务（交互会话）里 COM 可用 —— 转换放到 worker 队列做：
@@ -292,7 +303,9 @@ function generate_pdf($wo, $res, $pdfPath)
     // 首次访问或心跳过期时重建/拉起 worker；正常时这里几乎零开销
     ensure_worker_task();
 
-    $deadline = time() + 60;
+    // 报告量大时 worker 单实例串行，队列可能堆积；轮询放宽到 180 秒，
+    // 避免排在后面的请求因 60 秒到期而误报失败。PHP max_execution_time=300 可覆盖。
+    $deadline = time() + 180;
     while (!is_file($pdfPath) && time() < $deadline) sleep(1);
 
     if (!is_file($pdfPath)) {

@@ -144,9 +144,9 @@ const columns = [
       })
     }
   },
-  { title: '姓名', key: 'name', width: 110 },
-  { title: '账号', key: 'account', width: 120 },
-  { title: '手机号', key: 'phone', width: 120 },
+  { title: '姓名', key: 'name', width: 110, ellipsis: { tooltip: true } },
+  { title: '账号', key: 'account', width: 120, ellipsis: { tooltip: true } },
+  { title: '手机号', key: 'phone', width: 120, ellipsis: { tooltip: true } },
   { title: '单位名称', key: 'unitName', minWidth: 180, ellipsis: { tooltip: true } },
   { title: '站点', key: 'site', width: 170, ellipsis: { tooltip: true }, render: (r) => r.site || '/' },
   {
@@ -172,8 +172,8 @@ const columns = [
         : h(NTag, { size: 'small', bordered: false }, { default: () => '未上传' })
     }
   },
-  { title: '最后登录时间', key: 'lastTime', width: 160, sorter: 'default' },
-  { title: '最后登录IP', key: 'lastIp', width: 140 }
+  { title: '最后登录时间', key: 'lastTime', width: 160, sorter: 'default', ellipsis: { tooltip: true } },
+  { title: '最后登录IP', key: 'lastIp', width: 140, ellipsis: { tooltip: true } }
 ]
 
 /* ---------------- 状态启停（system/user/status 接口） ---------------- */

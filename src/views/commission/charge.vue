@@ -113,10 +113,10 @@ const columns = [
       )
     }
   },
-  { title: '委托单号', key: 'code', width: 150 },
+  { title: '委托单号', key: 'code', width: 150, ellipsis: { tooltip: true } },
   { title: '使用单位', key: 'custName', width: 200, ellipsis: { tooltip: true } },
   { title: '使用单位地址', key: 'address', width: 200, ellipsis: { tooltip: true }, render: (r) => fmt(r.address) },
-  { title: '单位联系人', key: 'client', width: 100, render: (r) => fmt(r.client) },
+  { title: '单位联系人', key: 'client', width: 120, ellipsis: { tooltip: true }, render: (r) => fmt(r.client) },
   { title: '总校验费', key: 'totalPrice', width: 100, render: (r) => money(r.totalPrice) },
   { title: '总维修费', key: 'repairPrice', width: 100, render: (r) => money(r.repairPrice) },
   { title: '总计', key: 'sumPrice', width: 110, render: (r) => money(Number(r.totalPrice) + Number(r.repairPrice)) },
@@ -141,9 +141,9 @@ const columns = [
   { title: '收款方式', key: 'paymentMethod', width: 100, render: (r) => fmt(r.paymentMethod) },
   { title: '收款日期', key: 'paymentDate', width: 110, render: (r) => fmt(r.paymentDate) },
   { title: '开票单位', key: 'billingUnit', width: 160, ellipsis: { tooltip: true }, render: (r) => fmt(r.billingUnit) },
-  { title: '发票号码', key: 'invoiceNumber', width: 140, render: (r) => fmt(r.invoiceNumber) },
+  { title: '发票号码', key: 'invoiceNumber', width: 140, ellipsis: { tooltip: true }, render: (r) => fmt(r.invoiceNumber) },
   { title: '开票日期', key: 'invoiceDate', width: 110, render: (r) => fmt(r.invoiceDate) },
-  { title: '销售', key: 'seller', width: 90, render: (r) => fmt(r.seller) },
+  { title: '销售', key: 'seller', width: 100, ellipsis: { tooltip: true }, render: (r) => fmt(r.seller) },
   { title: '检验多开', key: 'overbilledInspection', width: 100, render: (r) => money(r.overbilledInspection) },
   { title: '销售多开', key: 'overbilledSeller', width: 100, render: (r) => money(r.overbilledSeller) },
   { title: '备注', key: 'feeNote', width: 160, ellipsis: { tooltip: true }, render: (r) => fmt(r.feeNote) }
@@ -276,8 +276,8 @@ const signImgUrl = computed(() => (feeForm.signImg ? API_BASE + '/' + feeForm.si
 
 /** 阀门清单列（查看弹窗内，参考站样式） */
 const valveColumns = [
-  { title: '校验编号', key: 'woOrderCode', minWidth: 200, render: (r) => r.woOrderCode || '' },
-  { title: '安全阀型号', key: 'vavle_model', width: 180, render: (r) => r.vavle_model || '' },
+  { title: '校验编号', key: 'woOrderCode', minWidth: 200, ellipsis: { tooltip: true }, render: (r) => r.woOrderCode || '' },
+  { title: '安全阀型号', key: 'vavle_model', width: 180, ellipsis: { tooltip: true }, render: (r) => r.vavle_model || '' },
   {
     title: '校验状态',
     key: 'woStatus',

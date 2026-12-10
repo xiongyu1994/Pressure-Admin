@@ -87,18 +87,18 @@ const columns = [
       })
     }
   },
-  { title: '姓名', key: 'userName', width: 100, render: (r) => fmt(r.userName) },
-  { title: '手机号', key: 'mobile', width: 130, render: (r) => fmt(r.mobile) },
+  { title: '姓名', key: 'userName', width: 110, ellipsis: { tooltip: true }, render: (r) => fmt(r.userName) },
+  { title: '手机号', key: 'mobile', width: 130, ellipsis: { tooltip: true }, render: (r) => fmt(r.mobile) },
   { title: '单位名称', key: 'name', minWidth: 200, ellipsis: { tooltip: true } },
-  { title: '身份', key: 'identity', width: 100 },
-  { title: '联系人', key: 'client', width: 100, render: (r) => fmt(r.client) },
-  { title: '联系人电话', key: 'clientTel', width: 130, render: (r) => fmt(r.clientTel) },
+  { title: '身份', key: 'identity', width: 100, ellipsis: { tooltip: true } },
+  { title: '联系人', key: 'client', width: 110, ellipsis: { tooltip: true }, render: (r) => fmt(r.client) },
+  { title: '联系人电话', key: 'clientTel', width: 130, ellipsis: { tooltip: true }, render: (r) => fmt(r.clientTel) },
   { title: '开户行', key: 'bankName', width: 140, ellipsis: { tooltip: true }, render: (r) => fmt(r.bankName) },
   { title: '申请单位', key: 'applyUnit', width: 140, ellipsis: { tooltip: true }, render: (r) => fmt(r.applyUnit) },
-  { title: '地址', key: 'address', minWidth: 160, ellipsis: { tooltip: true }, render: (r) => fmt(r.address) },
-  { title: '纳税人识别号', key: 'taxNo', width: 160, render: (r) => fmt(r.taxNo) },
-  { title: '最后登录时间', key: 'lastLoginTime', width: 160, render: (r) => fmt(r.lastLoginTime) },
-  { title: '最后登录IP', key: 'lastLoginIp', width: 140, render: (r) => fmt(r.lastLoginIp) }
+  { title: '地址', key: 'address', minWidth: 180, ellipsis: { tooltip: true }, render: (r) => fmt(r.address) },
+  { title: '纳税人识别号', key: 'taxNo', width: 160, ellipsis: { tooltip: true }, render: (r) => fmt(r.taxNo) },
+  { title: '最后登录时间', key: 'lastLoginTime', width: 160, ellipsis: { tooltip: true }, render: (r) => fmt(r.lastLoginTime) },
+  { title: '最后登录IP', key: 'lastLoginIp', width: 140, ellipsis: { tooltip: true }, render: (r) => fmt(r.lastLoginIp) }
 ]
 
 /* ---------------- 重置密码 ---------------- */

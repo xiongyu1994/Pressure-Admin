@@ -15,7 +15,7 @@ onMounted(() => {
 })
 
 const columns = [
-  { title: '菜单名称', key: 'title', width: 160 },
+  { title: '菜单名称', key: 'title', width: 160, ellipsis: { tooltip: true } },
   {
     title: '类型',
     key: 'type',
@@ -40,8 +40,8 @@ const columns = [
         : h('span', { style: 'color:#bbb' }, '—')
     }
   },
-  { title: '路由路径', key: 'path' },
-  { title: '权限标识', key: 'permission' },
+  { title: '路由路径', key: 'path', minWidth: 180, ellipsis: { tooltip: true } },
+  { title: '权限标识', key: 'permission', minWidth: 180, ellipsis: { tooltip: true } },
   { title: '排序', key: 'sort', width: 60, align: 'center' },
   {
     title: '可见',

@@ -250,7 +250,7 @@ onBeforeUnmount(disposeCharts)
           <template v-if="deviceOpen">
             <div class="item"><span class="label">设备代码:</span><span class="value">{{ dash(row.idNo) }}</span></div>
             <div class="item"><span class="label">设计压力MPa:</span><span class="value">{{ dash(row.designPress) }}</span></div>
-            <div class="item"><span class="label">工作温度℃:</span><span class="value">{{ !row.workingTemp || row.workingTemp === '常温' ? '/' : row.workingTemp }}</span></div>
+            <div class="item"><span class="label">工作温度℃:</span><span class="value">{{ !row.workingTemp || row.workingTemp === '常温' || row.workingTemp === '/' ? '/' : row.workingTemp }}</span></div>
           </template>
         </div>
       </div>

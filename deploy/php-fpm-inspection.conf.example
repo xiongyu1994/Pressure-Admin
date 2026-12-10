@@ -1,0 +1,22 @@
+[inspection]
+user = nginx
+group = nginx
+listen = /run/php-fpm-inspection.sock
+listen.owner = nginx
+listen.group = nginx
+listen.mode = 0660
+pm = dynamic
+pm.max_children = 20
+pm.start_servers = 4
+pm.min_spare_servers = 2
+pm.max_spare_servers = 8
+php_admin_value[upload_max_filesize] = 20M
+php_admin_value[post_max_size] = 22M
+php_admin_value[max_execution_time] = 180
+env[INSPECTION_DB_HOST] = '127.0.0.1'
+env[INSPECTION_DB_PORT] = '3306'
+env[INSPECTION_DB_NAME] = 'inspection'
+env[INSPECTION_DB_USER] = 'inspection'
+env[INSPECTION_DB_PASS] = '请改成强密码'
+env[INSPECTION_SIGN_BASE_URL] = 'http://81.68.126.91/inspection-api'
+env[INSPECTION_DEBUG] = 0

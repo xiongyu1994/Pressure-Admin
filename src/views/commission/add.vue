@@ -94,18 +94,18 @@ const valveColumns = [
     }
   },
   { title: '#', key: 'idx', width: 50, render: (_, i) => i + 1 },
-  { title: '安全阀型号', key: 'vavleModel', width: 140 },
+  { title: '安全阀型号', key: 'vavleModel', width: 160, ellipsis: { tooltip: true } },
   { title: '公称通径mm', key: 'diameterNominal', width: 95 },
-  { title: '出厂编号', key: 'manuNo', width: 100 },
+  { title: '出厂编号', key: 'manuNo', width: 130, ellipsis: { tooltip: true } },
   { title: '工作压力MPa', key: 'workingPress', width: 105 },
   { title: '要求整定压力MPa', key: 'setPress', width: 125 },
-  { title: '安装位置', key: 'tagNo', width: 90 },
-  { title: '工作介质', key: 'workingMedia', width: 85 },
-  { title: '制造单位', key: 'manufacturer', ellipsis: { tooltip: true } },
+  { title: '安装位置', key: 'tagNo', width: 120, ellipsis: { tooltip: true } },
+  { title: '工作介质', key: 'workingMedia', width: 110, ellipsis: { tooltip: true } },
+  { title: '制造单位', key: 'manufacturer', width: 180, ellipsis: { tooltip: true } },
   { title: '整定压力范围MPa', width: 130, render: (r) => `${r.pressClassRangeMin ?? '-'} - ${r.pressClassRangeMax ?? '-'}` },
-  { title: '制造许可证号', key: 'licenseNo', width: 130 },
+  { title: '制造许可证号', key: 'licenseNo', width: 150, ellipsis: { tooltip: true } },
   { title: '密封试验压力MPa', key: 'tightnessPress', width: 125 },
-  { title: '设备代码', key: 'idNo', width: 110 },
+  { title: '设备代码', key: 'idNo', width: 140, ellipsis: { tooltip: true } },
   { title: '设计压力MPa', key: 'designPress', width: 100 }
 ]
 
@@ -275,7 +275,7 @@ const unitOptions = computed(() => store.units.map((u) => ({ label: u.name, valu
       size="small"
       :columns="valveColumns"
       :data="valves"
-      :scroll-x="1500"
+      :scroll-x="1850"
       max-height="320"
       :pagination="false"
     />

@@ -1,6 +1,7 @@
 <script setup>
 import { Search as SearchIcon, Refresh as RefreshIcon } from '@vicons/ionicons5'
 import { notifyError } from '@/utils/apiError'
+import { WORKING_MEDIA_OPTIONS } from '@/utils/options'
 import { ref, reactive, h, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
@@ -26,7 +27,7 @@ const pageSize = ref(20)
 const checkedKeys = ref([])
 
 const EQUIP_TYPES = ['安全阀', '爆破片装置']
-const MEDIA = ['蒸汽', '压缩空气', '氮气', '水', '天然气']
+const MEDIA = WORKING_MEDIA_OPTIONS
 
 const filter = reactive({
   manuNo: '',
@@ -140,7 +141,7 @@ const columns = computed(() => [
   { title: '检验时间', key: 'checkTime', width: 110, render: (r) => fmt(r.checkTime) },
   { title: '下次检验时间', key: 'nextCheckTime', width: 120, render: (r) => fmt(r.nextCheckTime) },
   { title: '唯一识别', key: 'uniqueCode', width: 200, ellipsis: { tooltip: true }, render: (r) => fmt(r.uniqueCode) },
-  { title: '出厂编号', key: 'manuNo', width: 110, render: (r) => fmt(r.manuNo) },
+  { title: '出厂编号', key: 'manuNo', width: 130, ellipsis: { tooltip: true }, render: (r) => fmt(r.manuNo) },
   { title: '送检单位名称', key: 'custName', width: 200, ellipsis: { tooltip: true }, render: (r) => fmt(r.custName) },
   { title: '安装位置', key: 'tagNo', width: 130, ellipsis: { tooltip: true }, render: (r) => fmt(r.tagNo) },
   { title: '周期(年)', key: 'periodYears', width: 80, render: (r) => (r.periodYears ? `${r.periodYears}` : '1') }
@@ -330,7 +331,7 @@ async function onFileChange(e) {
           <n-input v-model:value="filter.vavleModel" placeholder="请输入" clearable @keyup.enter="search" />
         </n-form-item-gi>
         <n-form-item-gi :span="6" label="工作介质">
-          <n-select v-model:value="filter.workingMedia" placeholder="请选择" clearable :options="MEDIA.map((v) => ({ label: v, value: v }))" />
+          <n-select v-model:value="filter.workingMedia" placeholder="可输入过滤" clearable filterable :options="MEDIA" />
         </n-form-item-gi>
         <n-form-item-gi :span="8" label="要求整定压力" >
           <n-input-number v-model:value="filter.setPress" placeholder="请输入" style="width: 100%">

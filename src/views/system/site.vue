@@ -92,10 +92,10 @@ const columns = [
       })
     }
   },
-  { title: '上级站点', key: 'parentName', width: 140, render: (r) => fmt(r.parentName) },
+  { title: '上级站点', key: 'parentName', width: 160, ellipsis: { tooltip: true }, render: (r) => fmt(r.parentName) },
   { title: '站点', key: 'name', width: 200, ellipsis: { tooltip: true } },
-  { title: '负责人', key: 'manager', width: 110, render: (r) => fmt(r.manager) },
-  { title: '联系电话', key: 'tel', width: 130, render: (r) => fmt(r.tel) },
+  { title: '负责人', key: 'manager', width: 120, ellipsis: { tooltip: true }, render: (r) => fmt(r.manager) },
+  { title: '联系电话', key: 'tel', width: 130, ellipsis: { tooltip: true }, render: (r) => fmt(r.tel) },
   { title: '地址', key: 'address', minWidth: 240, ellipsis: { tooltip: true }, render: (r) => fmt(r.address) }
 ]
 

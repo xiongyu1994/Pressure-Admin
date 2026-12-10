@@ -227,11 +227,14 @@ function api_c_task_list()
             'vavleModel'      => $w['vavle_model'],
             'vavleType'       => $w['vavle_type'],
             'equipType'       => $w['equip_type'],          // 设备类型（基本信息面板展示）
+            'protectedEquipType' => $w['protected_equip_type'], // 被保护设备种类（C 端结论区自动选中对应单选）
             'setPress'        => $w['set_press'],
             'tightnessPress'  => $w['tightness_press'],
             'diameterNominal' => $w['diameter_nominal'],
             'seatSize'        => $w['seat_size'],
             'workingPress'    => $w['working_press'],
+            'workingMedia'    => $w['working_media'],       // 工作介质（C 端评论表单「校验介质」默认带出）
+            'workingTemp'     => $w['working_temp'],        // 工作温度（C 端评论表单「温度」默认带出）
             'pressNominal'    => $w['press_nominal'],       // 公称压力（基本信息面板展示）
             'pressClassRangeMin' => $w['press_class_range_min'], // 压力级别范围起（校验设备自动量程选档用）
             'pressClassRangeMax' => $w['press_class_range_max'], // 压力级别范围止
@@ -395,9 +398,13 @@ function api_c_task_result()
     ok(['orderCode' => $row['order_code'], 'status' => 'audit', 'reportUrl' => $reportUrl]);
 }
 
-/** 报告链接主机：优先服务端局域网 IPv4（手机扫码/打标二维码可达），回环地址时回退主机名解析 */
+/** 报告链接主机：优先 SIGN_BASE_URL 的公网主机，否则沿用原局域网 IPv4 逻辑 */
 function report_server_ip()
 {
+    if (defined('SIGN_BASE_URL') && SIGN_BASE_URL) {
+        $host = parse_url(SIGN_BASE_URL, PHP_URL_HOST);
+        if ($host) return $host;
+    }
     $sa = isset($_SERVER['SERVER_ADDR']) ? $_SERVER['SERVER_ADDR'] : '';
     if (!empty($sa) && $sa !== '127.0.0.1' && $sa !== '::1') return $sa;
     $host = gethostname();

@@ -147,7 +147,7 @@ function rankRender() {
 
 const inspectorColumns = [
   { title: '排名', key: 'rank', width: 56, align: 'center', render: rankRender() },
-  { title: '姓名', key: 'name', width: 80 },
+  { title: '姓名', key: 'name', width: 90, ellipsis: { tooltip: true } },
   { title: '检验机构', key: 'org', ellipsis: { tooltip: true } },
   { title: '检验数量', key: 'count', width: 80, align: 'right' }
 ]

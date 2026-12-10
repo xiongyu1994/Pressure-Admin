@@ -6,5 +6,20 @@ api/uploads/commission/
 api/uploads/ledger/
 api/uploads/report/
 api/uploads/sign/
+api/uploads/tpl/*.bak*
+api/uploads/tpl/~$*
 dist_verify_echarts/
 dist_verify_full/
+
+# 部署目录：只纳入部署脚本与配置模板（纯文本、无业务数据）
+# 忽略发布包、热修补丁、数据库快照、客户签名图片等产物/敏感数据
+deploy/*
+!deploy/deploy.sh
+!deploy/backup.sh
+!deploy/make-release.sh
+!deploy/nginx-inspection.conf
+!deploy/nginx-client.conf
+!deploy/php-fpm-inspection.conf.example
+!deploy/server.env.example
+!deploy/fonts/
+!deploy/fonts/*.conf

@@ -1,5 +1,6 @@
 <script setup>
 import { notifyError } from '@/utils/apiError'
+import { WORKING_MEDIA_OPTIONS } from '@/utils/options'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { useBusinessStore } from '@/store/business'
@@ -41,7 +42,7 @@ function emptyForm() {
     diameterNominal: null,
     licenseNo: '',
     seatSize: null,
-    pressNominal: 1.6,
+    pressNominal: '1.60',
     pressClassRangeMin: null,
     pressClassRangeMax: null,
     manuDate: null,
@@ -65,12 +66,21 @@ const ONLINE_CHECK_METHODS = [
   '采用在线校验装置辅助开启进行校验'
 ]
 
+/** 被保护设备种类（新增/编辑共用；新增「其他」时同步给 C 端单选） */
+const PROTECTED_EQUIP_TYPES = ['锅炉', '压力容器', '压力管道', '其他']
+
 const form = reactive(emptyForm())
 
+/** 必填数字校验：表单内数字按两位小数字符串保存，故用自定义校验代替 type:'number' */
+const requiredNumber = (msg) => ({
+  validator: (_, v) => (v !== '' && v !== null && v !== undefined && Number.isFinite(Number(v)) ? true : new Error(msg)),
+  trigger: ['blur', 'change']
+})
+
 const rules = {
-  setPress: { required: true, type: 'number', message: '请输入要求整定压力', trigger: ['blur', 'change'] },
-  diameterNominal: { required: true, type: 'number', message: '请输入公称通径', trigger: ['blur', 'change'] },
-  tightnessPress: { required: true, type: 'number', message: '请输入密封试验压力', trigger: ['blur', 'change'] },
+  setPress: requiredNumber('请输入要求整定压力'),
+  diameterNominal: requiredNumber('请输入公称通径'),
+  tightnessPress: requiredNumber('请输入密封试验压力'),
   protectedEquipType: { required: true, message: '请选择被保护设备种类', trigger: 'change' },
   equipType: { required: true, message: '请选择设备类型', trigger: 'change' }
 }
@@ -81,30 +91,62 @@ function num(s) {
   return Number.isFinite(n) ? n : null
 }
 
+/** 需要「只允许数字+小数点、固定两位小数」显示的字段 */
+const DECIMAL_KEYS = [
+  'setPress', 'workingPress', 'designPress', 'tightnessPress',
+  'diameterNominal', 'seatSize', 'pressNominal', 'pressClassRangeMin', 'pressClassRangeMax'
+]
+
+/** 格式化为两位小数字符串；空值保持空 */
+function fmt2(v) {
+  if (v === null || v === undefined || v === '') return ''
+  const n = Number(v)
+  return Number.isFinite(n) ? n.toFixed(2) : ''
+}
+
+/** 输入时过滤：只保留数字与第一个小数点 */
+function onDecimalInput(key, val) {
+  let s = String(val ?? '').replace(/[^\d.]/g, '')
+  const dot = s.indexOf('.')
+  if (dot !== -1) s = s.slice(0, dot + 1) + s.slice(dot + 1).replace(/\./g, '')
+  form[key] = s
+}
+
+/** 失焦时补足两位小数（2 → 2.00，2.53 → 2.53） */
+function onDecimalBlur(key) {
+  form[key] = fmt2(form[key])
+}
+
+/** 工作温度：未填、旧数据里的「常温」和占位的「/」都视为空，表单里留空显示占位符「/」 */
+function normalizeTemp(v) {
+  const s = String(v ?? '').trim()
+  return !s || s === '常温' || s === '/' ? '' : s
+}
+
 /** 编辑模式回填数据（数字转数值、日期转时间戳） */
 function fill(v) {
   Object.assign(form, {
     equipType: v.equipType || '安全阀',
     workingMedia: v.workingMedia || '蒸汽',
-    setPress: num(v.setPress),
-    workingPress: num(v.workingPress),
+    setPress: fmt2(v.setPress),
+    workingPress: fmt2(v.workingPress),
     tagNo: v.tagNo || '',
     idNo: v.idNo || '',
-    designPress: num(v.designPress),
-    workingTemp: v.workingTemp || '',
+    designPress: fmt2(v.designPress),
+    workingTemp: normalizeTemp(v.workingTemp),
     protectedEquipType: v.protectedEquipType || '压力容器',
     vavleModel: v.vavleModel || '',
     manufacturer: v.manufacturer || '',
     vavleType: v.vavleType || '弹簧全启式安全阀',
-    diameterNominal: num(v.diameterNominal),
+    diameterNominal: fmt2(v.diameterNominal),
     licenseNo: v.licenseNo || '',
-    seatSize: num(v.seatSize),
-    pressNominal: num(v.pressNominal),
-    pressClassRangeMin: num(v.pressClassRangeMin),
-    pressClassRangeMax: num(v.pressClassRangeMax),
+    seatSize: fmt2(v.seatSize),
+    pressNominal: fmt2(v.pressNominal),
+    pressClassRangeMin: fmt2(v.pressClassRangeMin),
+    pressClassRangeMax: fmt2(v.pressClassRangeMax),
     manuDate: v.manuDate ? new Date(v.manuDate).getTime() : null,
     manuNo: v.manuNo || '',
-    tightnessPress: num(v.tightnessPress),
+    tightnessPress: fmt2(v.tightnessPress),
     pressCorrection: v.pressCorrection || '无',
     isNew: v.isNew || '是',
     isRemovedCleaning: v.isRemovedCleaning || '是',
@@ -144,8 +186,13 @@ onMounted(() => {
 })
 
 function buildValve() {
+  const decimalVals = {}
+  DECIMAL_KEYS.forEach((k) => { decimalVals[k] = num(form[k]) })
   return {
     ...form,
+    ...decimalVals,
+    // 未填工作温度统一存空字符串，展示层会显示为「/」
+    workingTemp: normalizeTemp(form.workingTemp),
     // 离线校验没有方法字段
     checkMethod: form.parity === '在线校验' ? form.checkMethod : null,
     manuDate: form.manuDate ? new Date(form.manuDate).toISOString().slice(0, 10) : ''
@@ -223,40 +270,67 @@ defineExpose({ init, reset: () => Object.assign(form, emptyForm()) })
         <n-select v-model:value="form.equipType" :options="['安全阀', '爆破片装置'].map((v) => ({ label: v, value: v }))" />
       </n-form-item-gi>
       <n-form-item-gi label="被保护设备种类" path="protectedEquipType">
-        <n-select v-model:value="form.protectedEquipType" :options="['锅炉', '压力容器', '压力管道'].map((v) => ({ label: v, value: v }))" />
+        <n-select v-model:value="form.protectedEquipType" :options="PROTECTED_EQUIP_TYPES.map((v) => ({ label: v, value: v }))" />
       </n-form-item-gi>
       <n-form-item-gi label="工作介质">
-        <n-select v-model:value="form.workingMedia" :options="['蒸汽', '压缩空气', '氮气', '水', '天然气'].map((v) => ({ label: v, value: v }))" />
+        <n-select v-model:value="form.workingMedia" :options="WORKING_MEDIA_OPTIONS" filterable clearable placeholder="可输入过滤，如 CNG / LNG / 蒸汽" />
       </n-form-item-gi>
-      <n-form-item-gi label="要求整定压力MPa" path="setPress">
-        <n-input-number v-model:value="form.setPress" style="width: 100%" :step="0.1" :min="0" />
+      <n-form-item-gi label="要求整定压力" path="setPress">
+        <n-input-group>
+          <n-input :value="form.setPress" @update:value="(v) => onDecimalInput('setPress', v)" @blur="() => onDecimalBlur('setPress')" style="width: 100%" />
+          <n-input-group-label>MPa</n-input-group-label>
+        </n-input-group>
       </n-form-item-gi>
-      <n-form-item-gi label="工作压力MPa">
-        <n-input-number v-model:value="form.workingPress" style="width: 100%" :step="0.1" :min="0" />
+      <n-form-item-gi label="工作压力">
+        <n-input-group>
+          <n-input :value="form.workingPress" @update:value="(v) => onDecimalInput('workingPress', v)" @blur="() => onDecimalBlur('workingPress')" style="width: 100%" />
+          <n-input-group-label>MPa</n-input-group-label>
+        </n-input-group>
       </n-form-item-gi>
-      <n-form-item-gi label="设计压力MPa">
-        <n-input-number v-model:value="form.designPress" style="width: 100%" :step="0.1" :min="0" />
+      <n-form-item-gi label="设计压力">
+        <n-input-group>
+          <n-input :value="form.designPress" @update:value="(v) => onDecimalInput('designPress', v)" @blur="() => onDecimalBlur('designPress')" style="width: 100%" />
+          <n-input-group-label>MPa</n-input-group-label>
+        </n-input-group>
       </n-form-item-gi>
-      <n-form-item-gi label="密封试验压力MPa" path="tightnessPress">
-        <n-input-number v-model:value="form.tightnessPress" style="width: 100%" :step="0.1" :min="0" />
+      <n-form-item-gi label="密封试验压力" path="tightnessPress">
+        <n-input-group>
+          <n-input :value="form.tightnessPress" @update:value="(v) => onDecimalInput('tightnessPress', v)" @blur="() => onDecimalBlur('tightnessPress')" style="width: 100%" />
+          <n-input-group-label>MPa</n-input-group-label>
+        </n-input-group>
       </n-form-item-gi>
-      <n-form-item-gi label="公称通径mm" path="diameterNominal">
-        <n-input-number v-model:value="form.diameterNominal" style="width: 100%" />
+      <n-form-item-gi label="公称通径" path="diameterNominal">
+        <n-input-group>
+          <n-input :value="form.diameterNominal" @update:value="(v) => onDecimalInput('diameterNominal', v)" @blur="() => onDecimalBlur('diameterNominal')" style="width: 100%" />
+          <n-input-group-label>mm</n-input-group-label>
+        </n-input-group>
       </n-form-item-gi>
-      <n-form-item-gi label="流道直径mm">
-        <n-input-number v-model:value="form.seatSize" style="width: 100%" />
+      <n-form-item-gi label="流道直径">
+        <n-input-group>
+          <n-input :value="form.seatSize" @update:value="(v) => onDecimalInput('seatSize', v)" @blur="() => onDecimalBlur('seatSize')" style="width: 100%" />
+          <n-input-group-label>mm</n-input-group-label>
+        </n-input-group>
       </n-form-item-gi>
-      <n-form-item-gi label="公称压力MPa">
-        <n-input-number v-model:value="form.pressNominal" style="width: 100%" :step="0.1" />
+      <n-form-item-gi label="公称压力">
+        <n-input-group>
+          <n-input :value="form.pressNominal" @update:value="(v) => onDecimalInput('pressNominal', v)" @blur="() => onDecimalBlur('pressNominal')" style="width: 100%" />
+          <n-input-group-label>MPa</n-input-group-label>
+        </n-input-group>
       </n-form-item-gi>
-      <n-form-item-gi label="压力级别范围起">
-        <n-input-number v-model:value="form.pressClassRangeMin" style="width: 100%" :step="0.1" />
-      </n-form-item-gi>
-      <n-form-item-gi label="压力级别范围止">
-        <n-input-number v-model:value="form.pressClassRangeMax" style="width: 100%" :step="0.1" />
+      <n-form-item-gi label="压力级别范围">
+        <n-input-group>
+          <n-input :value="form.pressClassRangeMin" @update:value="(v) => onDecimalInput('pressClassRangeMin', v)" @blur="() => onDecimalBlur('pressClassRangeMin')" style="width: 100%" />
+          <n-input-group-label>MPa</n-input-group-label>
+          <n-input-group-label>至</n-input-group-label>
+          <n-input :value="form.pressClassRangeMax" @update:value="(v) => onDecimalInput('pressClassRangeMax', v)" @blur="() => onDecimalBlur('pressClassRangeMax')" style="width: 100%" />
+          <n-input-group-label>MPa</n-input-group-label>
+        </n-input-group>
       </n-form-item-gi>
       <n-form-item-gi label="工作温度">
-        <n-input v-model:value="form.workingTemp" placeholder="如 180℃（不填显示 /）" />
+        <n-input-group>
+          <n-input v-model:value="form.workingTemp" placeholder="/" />
+          <n-input-group-label>°C</n-input-group-label>
+        </n-input-group>
       </n-form-item-gi>
       <n-form-item-gi label="安装位置">
         <n-input v-model:value="form.tagNo" placeholder="请输入" />

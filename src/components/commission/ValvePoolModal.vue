@@ -156,19 +156,19 @@ const columns = computed(() => {
     })
   }
   cols.push(
-    { title: '状态', key: 'statusText', width: 80, render: (r) => (r.checkStatus ? WORKORDER_STATUS_MAP[r.checkStatus] || r.checkStatus : '正常') },
-    { title: '设备类型', key: 'protectedEquipType', width: 100, ellipsis: { tooltip: true }, render: (r) => r.protectedEquipType || '/' },
+    { title: '状态', key: 'statusText', width: 90, ellipsis: { tooltip: true }, render: (r) => (r.checkStatus ? WORKORDER_STATUS_MAP[r.checkStatus] || r.checkStatus : '正常') },
+    { title: '设备类型', key: 'protectedEquipType', width: 110, ellipsis: { tooltip: true }, render: (r) => r.protectedEquipType || '/' },
     { title: '要求整定压力MPa', key: 'setPress', width: 130 },
     { title: '密封试验压力MPa', key: 'tightnessPress', width: 130 },
-    { title: '设备代码', key: 'idNo', width: 110, ellipsis: { tooltip: true }, render: (r) => r.idNo || '/' },
-    { title: '安装位置', key: 'tagNo', width: 110, ellipsis: { tooltip: true }, render: (r) => r.tagNo || '/' },
-    { title: '安全阀型号', key: 'vavleModel', width: 130, ellipsis: { tooltip: true } },
-    { title: '制造单位', key: 'manufacturer', width: 150, ellipsis: { tooltip: true } },
-    { title: '制造许可证号', key: 'licenseNo', width: 130, ellipsis: { tooltip: true }, render: (r) => r.licenseNo || '/' },
-    { title: '出厂编号', key: 'manuNo', width: 110, ellipsis: { tooltip: true } },
-    { title: '工作介质', key: 'workingMedia', width: 90 },
-    { title: '使用单位', key: 'custName', width: 150, ellipsis: { tooltip: true } },
-    { title: '校验编号', key: 'checkCode', width: 110, render: (r) => r.checkCode || '/' }
+    { title: '设备代码', key: 'idNo', width: 140, ellipsis: { tooltip: true }, render: (r) => r.idNo || '/' },
+    { title: '安装位置', key: 'tagNo', width: 140, ellipsis: { tooltip: true }, render: (r) => r.tagNo || '/' },
+    { title: '安全阀型号', key: 'vavleModel', width: 170, ellipsis: { tooltip: true } },
+    { title: '制造单位', key: 'manufacturer', width: 200, ellipsis: { tooltip: true } },
+    { title: '制造许可证号', key: 'licenseNo', width: 160, ellipsis: { tooltip: true }, render: (r) => r.licenseNo || '/' },
+    { title: '出厂编号', key: 'manuNo', width: 150, ellipsis: { tooltip: true } },
+    { title: '工作介质', key: 'workingMedia', width: 110, ellipsis: { tooltip: true } },
+    { title: '使用单位', key: 'custName', width: 260, ellipsis: { tooltip: true } },
+    { title: '校验编号', key: 'checkCode', width: 150, ellipsis: { tooltip: true }, render: (r) => r.checkCode || '/' }
   )
   return cols
 })
@@ -361,7 +361,7 @@ defineExpose({ reload: load, stripValve, afterCopy, clearChecked })
       :data="list"
       :loading="loading"
       :row-key="(r) => r.libId"
-      :scroll-x="1500"
+      :scroll-x="2100"
       max-height="330"
       v-model:checked-row-keys="checkedKeys"
     />

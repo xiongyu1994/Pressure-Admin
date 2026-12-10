@@ -92,7 +92,7 @@ const columns = [
     }
   },
   { title: '站点', key: 'siteName', width: 220, ellipsis: { tooltip: true } },
-  { title: '类型', key: 'type', width: 130 },
+  { title: '类型', key: 'type', width: 130, ellipsis: { tooltip: true } },
   { title: '名称', key: 'name', minWidth: 200, ellipsis: { tooltip: true } }
 ]
 
