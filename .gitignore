@@ -23,3 +23,8 @@ deploy/*
 !deploy/server.env.example
 !deploy/fonts/
 !deploy/fonts/*.conf
+!deploy/sync-db.env.example
+!deploy/sync-db.sh
+!deploy/WINDOWS部署清单.md
+# 真实连接配置（含密码）绝不入库
+deploy/sync-db.env
