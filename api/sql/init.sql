@@ -461,7 +461,7 @@ WHERE u.account = 'whyh_006' AND u.site_id > 0;
 CREATE TABLE IF NOT EXISTS `tpl` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,
   `site_id` INT NOT NULL DEFAULT 0 COMMENT '站点id',
-  `type` VARCHAR(50) DEFAULT '' COMMENT '类型：校验报告/校验记录/台账/委托单/收费单/委托单-未确认/报告封面/脱脂报告/脱脂记录',
+  `type` VARCHAR(50) DEFAULT '' COMMENT '类型：校验报告/校验记录/台账/委托单/收费单/委托单-未确认/报告封面/脱脂报告/脱脂记录/呼吸阀报告',
   `name` VARCHAR(150) NOT NULL COMMENT '模板名称',
   `file_name` VARCHAR(255) DEFAULT '' COMMENT '模板文件名',
   `file_path` VARCHAR(255) DEFAULT '' COMMENT '模板文件相对路径',
@@ -494,6 +494,21 @@ CREATE TABLE IF NOT EXISTS `fee_rule` (
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP,
   KEY `idx_site` (`site_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='收费标准';
+
+-- 呼吸阀调校报告 Demo 提交记录（按站点隔离，字段 JSON 存储）
+CREATE TABLE IF NOT EXISTS `breath_report` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `site_id` INT NOT NULL DEFAULT 0 COMMENT '所属站点',
+  `report_no` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '报告编号 breath_report_no',
+  `cust_name` VARCHAR(255) NOT NULL DEFAULT '' COMMENT '使用单位 breath_cust_name',
+  `data` TEXT COMMENT '全部字段 JSON（键名 breath_xxx）',
+  `docx_path` VARCHAR(500) NOT NULL DEFAULT '' COMMENT '生成的报告 docx 相对路径',
+  `create_by` VARCHAR(50) NOT NULL DEFAULT '' COMMENT '提交人账号',
+  `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  `is_del` TINYINT NOT NULL DEFAULT 0,
+  KEY `idx_site` (`site_id`),
+  KEY `idx_report_no` (`report_no`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='呼吸阀调校报告提交记录（Demo）';
 
 -- 菜单种子数据（与前端动态路由树一致）
 INSERT INTO `sys_menu` (`parent_id`,`title`,`path`,`permission`,`icon`,`type`,`sort`,`visible`) VALUES

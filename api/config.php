@@ -23,6 +23,12 @@ define('DB_CHARSET', 'utf8mb4');
 /** 登录 token 有效期（秒）：7 天 */
 define('TOKEN_TTL', 7 * 86400);
 
+/** 呼吸阀报告设备免登录上传：上传密钥与默认站点
+ *  HMI/采集机用 X-Upload-Key 调用 /breath/upload，无需登录 token。
+ *  生产环境请通过环境变量 INSPECTION_BREATH_UPLOAD_KEY 改成随机字符串。 */
+define('BREATH_UPLOAD_KEY', inspection_env('INSPECTION_BREATH_UPLOAD_KEY', 'bvm-upload-2026'));
+define('BREATH_UPLOAD_SITE_ID', (int) inspection_env('INSPECTION_BREATH_UPLOAD_SITE_ID', '1'));
+
 /** 调试模式：true 时接口异常会返回详细错误，联调结束后改为 false */
 define('DEBUG', in_array(strtolower(inspection_env('INSPECTION_DEBUG', '1')), ['1', 'true', 'yes', 'on'], true));
 

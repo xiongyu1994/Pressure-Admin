@@ -28,6 +28,7 @@ function ledger_html_error($msg)
 {
     header('Content-Type: text/html; charset=utf-8');
     echo '<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>安全阀校验台账</title>'
+        . '<link rel="icon" type="image/svg+xml" href="favicon.svg">'
         . '<meta name="viewport" content="width=device-width,initial-scale=1">'
         . '<style>body{font-family:sans-serif;background:#f5f6f8;display:flex;justify-content:center;align-items:center;height:100vh;margin:0}'
         . '.box{background:#fff;padding:40px 48px;border-radius:10px;box-shadow:0 4px 20px rgba(0,0,0,.08);text-align:center;color:#555}'

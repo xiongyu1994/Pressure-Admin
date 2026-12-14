@@ -172,6 +172,16 @@ export const asyncRoutes = [
         }
       },
       {
+        path: '/breath/demo',
+        name: 'BreathDemo',
+        component: () => import('@/views/breath/demo.vue'),
+        meta: {
+          title: '呼吸阀报告Demo',
+          icon: 'FlaskOutline',
+          permission: 'breath'
+        }
+      },
+      {
         path: '/workorder/allSite',
         name: 'WorkorderAllSite',
         component: () => import('@/views/workorder/allSite.vue'),

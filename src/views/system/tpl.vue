@@ -23,7 +23,7 @@ const pageSize = ref(20)
 const filter = reactive({ siteId: null, type: null })
 
 const siteOptions = ref([])
-const TPL_TYPES = ['校验报告', '校验记录', '台账', '委托单', '收费单', '委托单-未确认', '报告封面', '脱脂报告', '脱脂记录']
+const TPL_TYPES = ['校验报告', '校验记录', '台账', '委托单', '收费单', '委托单-未确认', '报告封面', '脱脂报告', '脱脂记录', '呼吸阀报告']
 
 async function loadSiteOptions() {
   try {
@@ -152,19 +152,64 @@ function downloadTpl(row) {
 const showModal = ref(false)
 const saving = ref(false)
 const editingId = ref(null)
-const form = reactive({ id: null, siteId: null, type: null, name: '', status: true })
+const form = reactive({ id: null, siteId: null, type: null, name: '', status: true, fileName: '', filePath: '' })
+const fileInput = ref(null)
+const uploading = ref(false)
 
 function openAdd() {
   editingId.value = null
   // 普通账号新增模板时默认锁定本站点
-  Object.assign(form, { id: null, siteId: isSuperAdmin() ? null : userStore.siteId, type: null, name: '', status: true })
+  Object.assign(form, { id: null, siteId: isSuperAdmin() ? null : userStore.siteId, type: null, name: '', status: true, fileName: '', filePath: '' })
   showModal.value = true
 }
 
 function openEdit(row) {
   editingId.value = row.id
-  Object.assign(form, { id: row.id, siteId: row.siteId, type: row.type, name: row.name, status: row.status })
+  Object.assign(form, { id: row.id, siteId: row.siteId, type: row.type, name: row.name, status: row.status, fileName: row.fileName || '', filePath: row.filePath || '' })
   showModal.value = true
+}
+
+/* ---------------- 模板文件上传 ---------------- */
+function pickFile() {
+  if (fileInput.value) fileInput.value.click()
+}
+
+async function onFileChange(e) {
+  const file = e.target.files && e.target.files[0]
+  e.target.value = '' // 允许重复选择同一文件
+  if (!file) return
+  if (!form.siteId) {
+    message.warning('请先选择站点')
+    return
+  }
+  uploading.value = true
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result)
+      reader.onerror = () => reject(new Error('读取文件失败'))
+      reader.readAsDataURL(file)
+    })
+    const res = await request.post('/system/tpl/upload', {
+      siteId: form.siteId,
+      fileName: file.name,
+      data: dataUrl
+    })
+    form.fileName = res.fileName
+    form.filePath = res.filePath
+    // 未填名称时，用文件名（去掉扩展名）自动回填
+    if (!form.name) form.name = file.name.replace(/\.[^.]+$/, '')
+    message.success('模板已上传')
+  } catch (err) {
+    notifyError(message, err, '上传失败')
+  } finally {
+    uploading.value = false
+  }
+}
+
+function clearFile() {
+  form.fileName = ''
+  form.filePath = ''
 }
 
 async function save() {
@@ -177,7 +222,7 @@ async function save() {
     return
   }
   if (!form.name) {
-    message.warning('请输入名称')
+    message.warning('请输入名称（或上传模板文件自动生成）')
     return
   }
   saving.value = true
@@ -186,6 +231,8 @@ async function save() {
       siteId: form.siteId,
       type: form.type,
       name: form.name,
+      fileName: form.fileName,
+      filePath: form.filePath,
       status: form.status ? 1 : 0
     }
     if (form.id) {
@@ -346,31 +393,41 @@ onMounted(() => {
     </n-modal>
 
     <!-- 新增 / 编辑 -->
-    <n-modal v-model:show="showModal" preset="card" :title="form.id ? '编辑模版' : '新增模版'" style="width: 520px">
+    <n-modal v-model:show="showModal" preset="card" :title="form.id ? '编辑模版' : '新增模版'" style="width: 640px">
       <n-form label-placement="left" label-width="90" size="small">
-        <n-form-item label="站点" required>
-          <n-select
-            v-model:value="form.siteId"
-            placeholder="请选择"
-            :options="siteOptions"
-            :disabled="!isSuperAdmin()"
-          />
-          <span v-if="!isSuperAdmin()" class="site-hint">仅可在本站点下新增模板</span>
-        </n-form-item>
-        <n-form-item label="类型" required>
-          <n-select v-model:value="form.type" placeholder="请选择" :options="TPL_TYPES.map((v) => ({ label: v, value: v }))" />
-        </n-form-item>
-        <n-form-item label="名称" required>
-          <n-input v-model:value="form.name" placeholder="请输入" />
-        </n-form-item>
-        <n-form-item label="状态">
-          <n-switch v-model:value="form.status" size="medium" />
-        </n-form-item>
+        <n-grid :cols="2" :x-gap="16">
+          <n-form-item-gi label="站点" required>
+            <n-select
+              v-model:value="form.siteId"
+              placeholder="请选择"
+              :options="siteOptions"
+              :disabled="!isSuperAdmin()"
+            />
+            <!-- <span v-if="!isSuperAdmin()" class="site-hint">仅可在本站点下新增模板</span> -->
+          </n-form-item-gi>
+          <n-form-item-gi label="类型" required>
+            <n-select v-model:value="form.type" placeholder="请选择" :options="TPL_TYPES.map((v) => ({ label: v, value: v }))" />
+          </n-form-item-gi>
+          <n-form-item-gi label="模板">
+            <n-space :size="8" align="center">
+              <n-button size="small" :loading="uploading" @click="pickFile">上传模板</n-button>
+              <span v-if="form.fileName" class="uploaded-file" :title="form.fileName">{{ form.fileName }}</span>
+              <n-button v-if="form.fileName" size="tiny" quaternary type="error" @click="clearFile">移除</n-button>
+            </n-space>
+            <input ref="fileInput" type="file" accept=".doc,.docx,.xls,.xlsx" style="display: none" @change="onFileChange" />
+          </n-form-item-gi>
+          <n-form-item-gi label="状态">
+            <n-switch v-model:value="form.status" size="medium" />
+          </n-form-item-gi>
+          <n-form-item-gi :span="2" label="名称" required>
+            <n-input v-model:value="form.name" placeholder="上传模板后自动取文件名，也可自行填写" />
+          </n-form-item-gi>
+        </n-grid>
       </n-form>
       <template #footer>
-        <div style="display: flex; justify-content: flex-end; gap: 10px">
+        <div style="display: flex; justify-content: center; gap: 16px">
           <n-button @click="showModal = false">取消</n-button>
-          <n-button type="primary" :loading="saving" @click="save">保存</n-button>
+          <n-button type="primary" :loading="saving" @click="save">确认提交</n-button>
         </div>
       </template>
     </n-modal>
@@ -391,6 +448,15 @@ onMounted(() => {
 
 .site-hint {
   color: #999;
+  font-size: 12px;
+}
+
+.uploaded-file {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #18a058;
   font-size: 12px;
 }
 

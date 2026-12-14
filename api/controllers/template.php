@@ -1,7 +1,7 @@
 <?php
 /** 模版管理（权限由 index.php 路由表统一校验：system:tpl / system:tpl:*） */
 
-const TPL_TYPES = ['校验报告', '校验记录', '台账', '委托单', '收费单', '委托单-未确认', '报告封面', '脱脂报告', '脱脂记录'];
+const TPL_TYPES = ['校验报告', '校验记录', '台账', '委托单', '收费单', '委托单-未确认', '报告封面', '脱脂报告', '脱脂记录', '呼吸阀报告'];
 
 function tpl_row($r)
 {
@@ -48,6 +48,48 @@ function api_tpl_list()
 function api_tpl_types()
 {
     ok(TPL_TYPES);
+}
+
+/**
+ * POST /system/tpl/upload {fileName, data, siteId?} —— 上传模板文件
+ * 走 JSON + base64（与现有 request 封装兼容），文件按站点分目录：uploads/tpl/s{siteId}/
+ * 返回 { fileName, filePath }，前端保存模板时把 filePath/fileName 一并写入
+ */
+function api_tpl_upload()
+{
+    $siteId = (int) param('siteId', 0);
+    if (user_site_ids()) $siteId = current_site_id();   // 非超管强制存本站点
+    if (!$siteId) err('请先选择站点');
+
+    $fileName = trim((string) param('fileName', ''));
+    $data = (string) param('data', '');
+    if ($fileName === '' || $data === '') err('请选择要上传的模板文件');
+
+    // 兼容 data:xxx;base64, 前缀
+    if (strpos($data, ',') !== false && stripos($data, 'base64') !== false) {
+        $data = substr($data, strpos($data, ',') + 1);
+    }
+    $bin = base64_decode($data, true);
+    if ($bin === false || $bin === '') err('文件内容无效');
+    if (strlen($bin) > 50 * 1024 * 1024) err('模板文件不能超过 50MB');
+
+    // 扩展名白名单（模板为 Word/Excel 文件）
+    $ext = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+    if (!in_array($ext, ['doc', 'docx', 'xls', 'xlsx', 'dot', 'dotx', 'xlt', 'xltx'], true)) {
+        err('仅支持 Word / Excel 文件（doc/docx/xls/xlsx）');
+    }
+
+    // 存储文件名：时间戳+随机串，避免同名覆盖与中文/特殊字符问题
+    $stored = date('Ymd_His') . '_' . bin2hex(random_bytes(6)) . '.' . $ext;
+    $dir = __DIR__ . '/../uploads/tpl/s' . $siteId;
+    if (!is_dir($dir) && !mkdir($dir, 0777, true)) err('创建上传目录失败');
+    $path = $dir . '/' . $stored;
+    if (file_put_contents($path, $bin) === false) err('保存文件失败，请重试');
+
+    ok([
+        'fileName' => $fileName,
+        'filePath' => 'uploads/tpl/s' . $siteId . '/' . $stored,
+    ]);
 }
 
 /** POST /system/tpl/add {siteId, type, name, status?} */

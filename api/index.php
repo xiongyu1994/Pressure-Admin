@@ -41,6 +41,7 @@ require_once __DIR__ . '/controllers/site.php';
 require_once __DIR__ . '/controllers/fee_rule.php';
 require_once __DIR__ . '/controllers/template.php';
 require_once __DIR__ . '/controllers/sysmenu.php';
+require_once __DIR__ . '/controllers/breath.php';
 
 cors();
 
@@ -138,6 +139,7 @@ try {
         // 模版管理
         'system/tpl/list'     => ['GET',  true, 'api_tpl_list',    'system:tpl'],
         'system/tpl/types'    => ['GET',  true, 'api_tpl_types',   'system:tpl'],
+        'system/tpl/upload'   => ['POST', true, 'api_tpl_upload',  'system:tpl'],
         'system/tpl/add'      => ['POST', true, 'api_tpl_add',     'system:tpl:add'],
         'system/tpl/update'   => ['POST', true, 'api_tpl_update',  'system:tpl:edit'],
         'system/tpl/status'   => ['POST', true, 'api_tpl_status',  'system:tpl:status'],
@@ -165,6 +167,13 @@ try {
         'c/task/done'         => ['GET',  false, 'api_c_task_done',   ''],
         // 历史校验记录（校验记录预览弹窗：默认最近一次 + 按编号/日期查询）
         'c/history/list'      => ['GET',  false, 'api_c_history_list', ''],
+        // 呼吸阀调校报告 Demo 提交表单（站点隔离，权限 breath）
+        'breath/fields'       => ['GET',  true,  'api_breath_fields',  'breath'],
+        'breath/submit'       => ['POST', true,  'api_breath_submit',  'breath'],
+        'breath/upload'       => ['POST', false, 'api_breath_upload',  ''],
+        'breath/list'         => ['GET',  true,  'api_breath_list',    'breath'],
+        'breath/detail'       => ['GET',  true,  'api_breath_detail',  'breath'],
+        'breath/delete'       => ['POST', true,  'api_breath_delete',  'breath'],
     ];
 
     if (!isset($routes[$route])) {

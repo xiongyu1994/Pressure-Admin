@@ -38,10 +38,8 @@ if (!defined('PHP_CLI_PATH')) {
 
 /* ============================ 工具函数 ============================ */
 
-/** favicon 链接（本目录自包含，与 B 端「安全阀校验管理平台」同一份图标） */
-const FAVICON_LINKS =
-    '<link rel="icon" type="image/svg+xml" href="favicon.svg">'
-    . '<link rel="icon" type="image/png" href="favicon.png">';
+/** favicon 链接（与 B 端后台管理系统 index.html 完全一致：仅 SVG 矢量，标签页清晰） */
+const FAVICON_LINKS = '<link rel="icon" type="image/svg+xml" href="favicon.svg">';
 
 /** HTML 错误页（扫码页给浏览器看，不用 JSON） */
 function html_error($msg)
