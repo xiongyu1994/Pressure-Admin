@@ -58,6 +58,7 @@ async function onUserAction(key) {
           <n-descriptions-item label="账号">{{ info?.account || '-' }}</n-descriptions-item>
           <n-descriptions-item label="手机号">{{ info?.phone || '-' }}</n-descriptions-item>
           <n-descriptions-item label="身份">{{ info?.identity || userStore.roles[0] || '-' }}</n-descriptions-item>
+          <n-descriptions-item label="所属站点">{{ info?.siteName || userStore.siteName || (userStore.siteId ? `站点 ${userStore.siteId}` : '全部站点') }}</n-descriptions-item>
           <n-descriptions-item label="单位名称">{{ info?.unitName || '-' }}</n-descriptions-item>
           <n-descriptions-item label="最后登录时间">{{ info?.lastTime || '-' }}</n-descriptions-item>
           <n-descriptions-item label="最后登录IP">{{ info?.lastIp || '-' }}</n-descriptions-item>

@@ -68,6 +68,7 @@ function current_cuser($required = true)
             'account'     => $su['account'],
             'name'        => $su['name'],
             'device_sn'   => '',
+            'site_id'     => (int) $su['site_id'],
             'from_sys'    => true,
         ];
     }
@@ -118,6 +119,7 @@ function api_c_login()
                 'name'      => $su['name'],
                 'account'   => $su['account'],
                 'deviceSn'  => '',
+                'siteId'    => (int) $su['site_id'],
             ]);
         }
     }
@@ -167,6 +169,7 @@ function api_c_login()
         'name'      => $user['name'],
         'account'   => $user['account'],
         'deviceSn'  => $user['device_sn'],
+        'siteId'    => (int) $user['site_id'],
     ]);
 }
 
@@ -189,10 +192,12 @@ function api_c_logout()
  *  任务列表 = 后台「待检验 + 检验中」工单（只读视图） */
 function api_c_task_list()
 {
-    current_cuser();
+    $cuser = current_cuser();
+    $sid   = c_require_site($cuser);
     [$page, $limit, $offset] = page_params();
 
-    $where = "w.is_del = 0 AND w.status IN ('wait','inspection')";
+    // 站点隔离：只下发本操作员所属站点的任务
+    $where = "w.is_del = 0 AND w.status IN ('wait','inspection') AND w.site_id = $sid";
     $params = [];
 
     $custName = trim((string) param('custName', ''));
@@ -252,10 +257,13 @@ function api_c_task_list()
 /** GET /c/task/detail?id= 单条任务完整信息（仅待检验/检验中可见） */
 function api_c_task_detail()
 {
-    current_cuser();
+    $sid = c_require_site(current_cuser());
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    $row = q_one(workorder_select_sql() . "WHERE w.id = ? AND w.is_del = 0 AND w.status IN ('wait','inspection')", [$id]);
+    $row = q_one(
+        workorder_select_sql() . "WHERE w.id = ? AND w.is_del = 0 AND w.status IN ('wait','inspection') AND w.site_id = ?",
+        [$id, $sid]
+    );
     if (!$row) err('任务不存在或不可校验');
     $out = workorder_row($row);
     unset($out['result']); // 未出结果，剔除
@@ -266,10 +274,11 @@ function api_c_task_detail()
 function api_c_task_claim()
 {
     $cuser = current_cuser();
+    $sid   = c_require_site($cuser);
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
 
-    $row = q_one('SELECT id, status, inspector, order_code FROM workorder WHERE id = ? AND is_del = 0', [$id]);
+    $row = q_one('SELECT id, status, inspector, order_code FROM workorder WHERE id = ? AND is_del = 0 AND site_id = ?', [$id, $sid]);
     if (!$row) err('任务不存在');
 
     if ($row['status'] === 'wait') {
@@ -296,12 +305,13 @@ function api_c_task_claim()
 function api_c_task_reject()
 {
     $cuser = current_cuser();
+    $sid   = c_require_site($cuser);
     $id = (int) param('id', 0);
     $reason = trim((string) param('reason', ''));
     if (!$id) err('缺少参数 id');
     if ($reason === '') err('请填写退回原因');
 
-    $row = q_one('SELECT id, status, inspector, order_code FROM workorder WHERE id = ? AND is_del = 0', [$id]);
+    $row = q_one('SELECT id, status, inspector, order_code FROM workorder WHERE id = ? AND is_del = 0 AND site_id = ?', [$id, $sid]);
     if (!$row) err('任务不存在');
     if (!in_array($row['status'], ['wait', 'inspection'], true)) err('仅「待检验/检验中」状态的任务可以退回');
     // 已被他人领取的任务不允许别人退回
@@ -321,10 +331,11 @@ function api_c_task_reject()
 function api_c_task_result()
 {
     $cuser = current_cuser();
+    $sid   = c_require_site($cuser);
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
 
-    $row = q_one('SELECT * FROM workorder WHERE id = ? AND is_del = 0', [$id]);
+    $row = q_one('SELECT * FROM workorder WHERE id = ? AND is_del = 0 AND site_id = ?', [$id, $sid]);
     if (!$row) err('任务不存在');
     if ($row['status'] !== 'inspection') err('仅检验中的任务可以上传结果');
     if ($row['inspector'] !== '' && $row['inspector'] !== $cuser['name']) {
@@ -383,8 +394,10 @@ function api_c_task_result()
     }
 
     // 报告链接（扫码/浏览器打开即 PDF 预览；地址取服务端局域网 IP，保证手机扫码可达）
+    // 带站点令牌：站点独立编号后同一 code 可能属于不同站点，扫码必须按 id+site 精确定位
     $apiBase = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/inspection-api/index.php')), '/');
-    $reportUrl = 'http://' . report_server_ip() . $apiBase . '/report.php?code=' . urlencode($row['order_code']);
+    $reportUrl = 'http://' . report_server_ip() . $apiBase . '/report.php?code=' . urlencode($row['order_code'])
+        . '&st=' . urlencode(link_token_make('wo', (string) $id, (int) $row['site_id']));
 
     // 校验记录 docx：提交结果时同步生成（B 端已完成列表可下载 record.php?code=）。
     // 生成失败只记日志、不影响存盘；B 端下载时若缺失会现场再生成。
@@ -417,9 +430,10 @@ function report_server_ip()
 function api_c_task_done()
 {
     $cuser = current_cuser();
+    $sid   = c_require_site($cuser);
     $cnt = q_scalar(
-        "SELECT COUNT(*) FROM workorder WHERE is_del = 0 AND inspector = ? AND status NOT IN ('wait','inspection')",
-        [$cuser['name']]
+        "SELECT COUNT(*) FROM workorder WHERE is_del = 0 AND inspector = ? AND status NOT IN ('wait','inspection') AND site_id = ?",
+        [$cuser['name'], $sid]
     );
     ok(['doneCount' => (int) $cnt]);
 }
@@ -435,14 +449,15 @@ function api_c_task_done()
  */
 function api_c_history_list()
 {
-    current_cuser();
+    $sid = c_require_site(current_cuser());
 
     [$page, $limit, $offset] = page_params();
     if ($limit < 1) $limit = 20;
     if ($limit > 100) $limit = 100;
 
-    $where  = 'w.is_del = 0 AND r.id IS NOT NULL';
-    $params = [];
+    // 站点隔离：只查本站点工单的历史校验记录
+    $where  = 'w.is_del = 0 AND r.id IS NOT NULL AND w.site_id = ?';
+    $params = [$sid];
 
     $orderCode = trim((string) param('orderCode', ''));
     if ($orderCode !== '') {
@@ -535,7 +550,8 @@ function api_c_history_list()
             'manuNo'             => (string) ($w['manuNo'] ?? ''),
             'periodYears'        => (int) ($w['periodYears'] ?? 1),
             'diameterNominal'    => $w['diameterNominal'] ?? null,
-            'reportUrl'          => 'http://' . report_server_ip() . $apiBase . '/report.php?code=' . urlencode($w['orderCode']),
+            'reportUrl'          => 'http://' . report_server_ip() . $apiBase . '/report.php?code=' . urlencode($w['orderCode'])
+                . (isset($w['st']) ? '&st=' . urlencode($w['st']) : ''),
             'curves'             => $curves,
         ];
     }

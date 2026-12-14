@@ -16,7 +16,9 @@ export const useUserStore = defineStore('user', {
     token: getToken() || '',
     name: localStorage.getItem('admin_name') || '',
     roles: JSON.parse(localStorage.getItem('admin_roles') || '[]'),
-    permissions: JSON.parse(localStorage.getItem('admin_perms') || '[]')
+    permissions: JSON.parse(localStorage.getItem('admin_perms') || '[]'),
+    siteId: Number(localStorage.getItem('admin_site_id') || 0),
+    siteName: localStorage.getItem('admin_site_name') || ''
   }),
   getters: {
     isLoggedIn: (s) => !!s.token
@@ -42,11 +44,15 @@ export const useUserStore = defineStore('user', {
       this.name = data.name
       this.roles = [data.identity || 'user']
       this.permissions = data.permissions || []
+      this.siteId = Number(data.siteId || 0)
+      this.siteName = data.siteName || ''
       setToken(data.token)
       persist('admin_token', this.token)
       persist('admin_name', this.name)
       persist('admin_roles', this.roles)
       persist('admin_perms', this.permissions)
+      persist('admin_site_id', this.siteId)
+      persist('admin_site_name', this.siteName)
       return data
     },
     /** 拉取当前用户信息（个人信息弹窗用） */
@@ -60,6 +66,17 @@ export const useUserStore = defineStore('user', {
         this.permissions = data.permissions
         persist('admin_perms', this.permissions)
       }
+      if (data) {
+        this.siteId = Number(data.siteId || 0)
+        this.siteName = data.siteName || ''
+        persist('admin_site_id', this.siteId)
+        persist('admin_site_name', this.siteName)
+        // 身份变更（如被改为超级管理员）后刷新页面能立即生效，superOnly 菜单随之更新
+        if (data.identity) {
+          this.roles = [data.identity]
+          persist('admin_roles', this.roles)
+        }
+      }
       return data
     },
     /**
@@ -71,11 +88,15 @@ export const useUserStore = defineStore('user', {
       this.name = ''
       this.roles = []
       this.permissions = []
+      this.siteId = 0
+      this.siteName = ''
       setToken('')
       persist('admin_token', null)
       persist('admin_name', null)
       persist('admin_roles', null)
       persist('admin_perms', null)
+      persist('admin_site_id', null)
+      persist('admin_site_name', null)
 
       import('@/store/permission').then(({ usePermissionStore }) => {
         usePermissionStore().reset()

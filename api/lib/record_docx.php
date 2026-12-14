@@ -9,11 +9,12 @@
 
 require_once __DIR__ . '/docx_tpl.php';   // media_by_descr / 占位符替换 / 签名路径等共用工具
 
-/** 校验记录 docx 缓存路径：uploads/report/{YYYYMM}/{编号}_record.docx */
-function record_docx_path($code, $insTime)
+/** 校验记录 docx 缓存路径：uploads/report/{site}/{YYYYMM}/{编号}_record.docx */
+function record_docx_path($code, $insTime, $siteId = 0)
 {
     $m = $insTime ? date('Ym', strtotime($insTime)) : date('Ym');
-    return __DIR__ . '/../uploads/report/' . $m . '/' . $code . '_record.docx';
+    $sub = $siteId > 0 ? 's' . (int) $siteId . '/' : '';
+    return __DIR__ . '/../uploads/report/' . $sub . $m . '/' . $code . '_record.docx';
 }
 
 /** 校验记录字段映射（模板占位符 → workorder / workorder_result） */
@@ -151,7 +152,7 @@ function generate_record_docx_cached($wo, $res)
         $code = (string) ($wo['order_code'] ?? '');
         if ($code === '') return '';
         $insTime = !empty($wo['inspector_time']) ? $wo['inspector_time'] : (!empty($res['create_time']) ? $res['create_time'] : '');
-        $path = record_docx_path($code, $insTime);
+        $path = record_docx_path($code, $insTime, (int) ($wo['site_id'] ?? 0));
         @mkdir(dirname($path), 0777, true);
         // 已有且比数据新则跳过
         $latest = max(strtotime($wo['update_time'] ?? '0'), strtotime($res['create_time'] ?? '0'));

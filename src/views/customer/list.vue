@@ -6,17 +6,33 @@ import { NButton, NSpace } from 'naive-ui'
 import { Search as SearchIcon, Refresh as RefreshIcon } from '@vicons/ionicons5'
 import request from '@/utils/request'
 import { hasPerm } from '@/utils/permission'
+import { useUserStore } from '@/store/user'
 
 const message = useMessage()
+const userStore = useUserStore()
+// 超级管理员（权限含 *）可跨站点查看客户；普通账号锁定在本站点
+const isSuperAdmin = () => (userStore.permissions || []).includes('*')
 
-onMounted(() => load())
+const siteOptions = ref([])
+async function loadSiteOptions() {
+  try {
+    // 站点管理接口本身已按站点隔离：普通账号只会拿到本站点，超管拿到全部
+    const data = await request.get('/system/site/list', { page: 1, limit: 200 })
+    siteOptions.value = (data.list || []).map((s) => ({ label: s.name, value: s.id }))
+  } catch {}
+}
+
+onMounted(() => {
+  loadSiteOptions()
+  load()
+})
 
 /* ---------------- 搜索 ---------------- */
 const loading = ref(false)
 const list = ref([])
 const total = ref(0)
 
-const filter = reactive({ userName: '', clientTel: '', entrustTel: '' })
+const filter = reactive({ siteId: null, userName: '', clientTel: '', entrustTel: '' })
 
 /** 分页配置：limit 始终与界面选择保持一致（服务端分页） */
 const pagination = reactive({
@@ -42,6 +58,7 @@ async function load() {
   loading.value = true
   try {
     const params = { page: pagination.page, limit: pagination.pageSize }
+    if (filter.siteId) params.siteId = filter.siteId
     if (filter.userName) params.userName = filter.userName
     if (filter.clientTel) params.clientTel = filter.clientTel
     if (filter.entrustTel) params.entrustTel = filter.entrustTel
@@ -62,6 +79,7 @@ function search() {
 }
 
 function reset() {
+  filter.siteId = null
   filter.userName = ''
   filter.clientTel = ''
   filter.entrustTel = ''
@@ -87,6 +105,7 @@ const columns = [
       })
     }
   },
+  { title: '站点', key: 'siteName', width: 180, resizable: true, ellipsis: { tooltip: true }, render: (r) => fmt(r.siteName) },
   { title: '姓名', key: 'userName', width: 110, ellipsis: { tooltip: true }, render: (r) => fmt(r.userName) },
   { title: '手机号', key: 'mobile', width: 130, ellipsis: { tooltip: true }, render: (r) => fmt(r.mobile) },
   { title: '单位名称', key: 'name', minWidth: 200, ellipsis: { tooltip: true } },
@@ -116,6 +135,17 @@ async function resetPwd(row) {
   <div class="page-card">
     <n-form size="small" label-placement="left" :show-feedback="false" class="search-form">
       <n-grid :cols="24" :x-gap="12" :y-gap="12">
+        <n-form-item-gi :span="6" label="站点">
+          <n-select
+            v-model:value="filter.siteId"
+            placeholder="请选择"
+            clearable
+            filterable
+            :options="siteOptions"
+            :disabled="!isSuperAdmin()"
+            @update:value="search"
+          />
+        </n-form-item-gi>
         <n-form-item-gi :span="6" label="姓名">
           <n-input v-model:value="filter.userName" placeholder="请输入" clearable @keyup.enter="search" />
         </n-form-item-gi>
@@ -144,7 +174,7 @@ async function resetPwd(row) {
       :data="list"
       :loading="loading"
       :row-key="(row) => row.id"
-      :scroll-x="1800"
+      :scroll-x="2000"
       max-height="560"
       :pagination="pagination"
     />

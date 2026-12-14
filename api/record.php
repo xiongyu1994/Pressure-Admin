@@ -12,6 +12,7 @@
 error_reporting(E_ERROR | E_PARSE);
 require __DIR__ . '/config.php';
 require __DIR__ . '/lib/db.php';
+require_once __DIR__ . '/lib/link_token.php';
 require_once __DIR__ . '/lib/docx_tpl.php';
 require_once __DIR__ . '/lib/record_docx.php';
 require_once __DIR__ . '/lib/convert.php';   // docx→PDF 队列转换（B 端「打印」用）
@@ -37,13 +38,27 @@ function record_html_error($msg)
 $code = isset($_GET['code']) ? trim($_GET['code']) : '';
 if ($code === '') record_html_error('缺少校验编号参数 code');
 
-$wo = q_one('SELECT * FROM workorder WHERE order_code = ? AND is_del = 0 ORDER BY id DESC LIMIT 1', [$code]);
+// 站点独立编号后 code 会跨站点重复：带令牌则按「id + 站点」精确定位；
+// 无令牌仅当全库唯一命中才放行（兼容历史链接），多条一律拒绝。
+$st = trim((string) ($_GET['st'] ?? ''));
+if ($st !== '') {
+    $t = link_token_one_id($st, 'wo');
+    if (!$t) record_html_error('访问令牌无效，请从系统内重新打开');
+    $wo = q_one('SELECT * FROM workorder WHERE id = ? AND site_id = ? AND order_code = ? AND is_del = 0 LIMIT 1',
+        [$t['id'], $t['site_id'], $code]);
+    if (!$wo) record_html_error('校验单不存在或已被删除');
+} else {
+    $rows = q_all('SELECT * FROM workorder WHERE order_code = ? AND is_del = 0', [$code]);
+    if (count($rows) > 1) record_html_error('该校验编号存在多条记录，请从系统内打开带令牌的链接');
+    $wo = count($rows) === 1 ? $rows[0] : null;
+}
 if (!$wo) record_html_error('未找到校验编号「' . htmlspecialchars($code) . '」对应的校验单');
 $res = q_one('SELECT * FROM workorder_result WHERE workorder_id = ?', [$wo['id']]);
 if (!$res) record_html_error('校验编号「' . htmlspecialchars($code) . '」尚未提交校验结果');
 
 $insTime = $wo['inspector_time'] ?: ($res['create_time'] ?? '');
-$path = record_docx_path($code, $insTime);
+$siteId = (int) ($wo['site_id'] ?? 0);
+$path = record_docx_path($code, $insTime, $siteId);
 @mkdir(dirname($path), 0777, true);
 
 // 缓存命中（文件存在且不比数据旧）直接输出，否则按模板现场生成
@@ -52,12 +67,13 @@ $latest = max(strtotime($wo['update_time'] ?: '0'), strtotime($res['create_time'
     @filemtime(__DIR__ . '/uploads/tpl/tpl_check_record.docx') ?: 0);
 $needBuild = !is_file($path) || filemtime($path) < $latest;
 
-/** 校验记录 PDF 缓存路径：uploads/report/{YYYYMM}/{编号}_record.pdf */
+/** 校验记录 PDF 缓存路径：uploads/report/{site}/{YYYYMM}/{编号}_record.pdf */
 if (!function_exists('record_pdf_path')) {
-    function record_pdf_path($code, $insTime)
+    function record_pdf_path($code, $insTime, $siteId = 0)
     {
         $m = $insTime ? date('Ym', strtotime($insTime)) : date('Ym');
-        return __DIR__ . '/uploads/report/' . $m . '/' . $code . '_record.pdf';
+        $sub = $siteId > 0 ? 's' . (int) $siteId . '/' : '';
+        return __DIR__ . '/uploads/report/' . $sub . $m . '/' . $code . '_record.pdf';
     }
 }
 
@@ -77,7 +93,7 @@ if (isset($_GET['fmt']) && $_GET['fmt'] === 'pdf') {
         }
     }
 
-    $pdfPath = record_pdf_path($code, $insTime);
+    $pdfPath = record_pdf_path($code, $insTime, $siteId);
     // docx 缓存比 PDF 新（数据更新过）才重新转换；转换用临时副本，避免 worker 删掉缓存
     if (!is_file($pdfPath) || filemtime($pdfPath) < filemtime($path)) {
         $tmpCopy = dirname($path) . '/_tmp_' . $code . '_record.docx';

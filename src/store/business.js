@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import request from '@/utils/request'
 import { requireListPayload } from '@/utils/apiError'
+import { useUserStore } from './user'
 
 /** 委托单状态（文案与参考站一致） */
 export const COMMISSION_STATUS = {
@@ -92,12 +93,9 @@ export const PARITY_OPTIONS = ['离线校验', '在线校验']
 export const INSPECTORS = ['周宽', '周红超']
 
 /** 账号身份（参考站 adminType） */
-export const ADMIN_TYPES = ['管理员', '录入人员', '检验人员', '审核员', '打印人员', '录入审核']
+export const ADMIN_TYPES = ['超级管理员', '管理员', '录入人员', '检验人员', '审核员', '打印人员', '录入审核']
 
 export const TEST_STATUS_OPTIONS = Object.values(TEST_STATUS)
-
-/** 检验单位（固定为当前站点：武汉翼华） */
-const EXAM_UNITS = ['武汉翼华技术设备有限公司']
 
 /* ------------------------------ Store ------------------------------ */
 
@@ -105,7 +103,6 @@ export const useBusinessStore = defineStore('business', {
   state: () => ({
     /* 字典 */
     units: [],
-    examUnits: EXAM_UNITS,
     inspectors: INSPECTORS,
     testStatusOptions: TEST_STATUS_OPTIONS,
 
@@ -142,6 +139,17 @@ export const useBusinessStore = defineStore('business', {
       ranks: false
     }
   }),
+  getters: {
+    /** 检验单位 = 当前账号所属站点；超管未归属时列出其可访问的站点 */
+    examUnits() {
+      const userStore = useUserStore()
+      if (userStore.siteName) return [userStore.siteName]
+      const matched = this.sites.find((s) => s.id === userStore.siteId)
+      if (matched) return [matched.name]
+      if (userStore.siteId) return []
+      return this.sites.map((s) => s.name)
+    }
+  },
   actions: {
     reset() {
       this.$patch({
@@ -225,6 +233,7 @@ export const useBusinessStore = defineStore('business', {
         if (q.orderCode) params.orderCode = q.orderCode
         if (q.custName) params.custName = q.custName
         if (q.manuNo) params.manuNo = q.manuNo
+        if (q.siteId) params.siteId = q.siteId
         if (q.dateStart) params.dateStart = q.dateStart
         if (q.dateEnd) params.dateEnd = q.dateEnd
         if (q.sortField) params.sortField = q.sortField

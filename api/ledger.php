@@ -14,6 +14,7 @@
 error_reporting(E_ERROR | E_PARSE);
 require __DIR__ . '/config.php';
 require __DIR__ . '/lib/db.php';
+require_once __DIR__ . '/lib/link_token.php';
 require_once __DIR__ . '/lib/xlsx_tpl.php';
 require_once __DIR__ . '/lib/convert.php';   // xlsx→PDF 队列转换（B 端「打印」用）
 
@@ -46,8 +47,22 @@ foreach (explode(',', $idsRaw) as $s) {
 $ids = array_values($ids);
 if (!$ids) ledger_html_error('参数 ids 无有效工单');
 
-/* ---------------- 数据：工单 + 检验结果 + 委托单地址，按传入顺序输出 ---------------- */
+/* ---------------- 站点绑定：令牌验签后校验所有工单同属该站点 ----------------
+ * 前端传选中行里任一工单的 st（wo 令牌），这里取其中的站点 id，
+ * 再要求所有 ids 都属于该站点——猜 id / 混入别站点工单一律拒绝。 */
+$st = trim((string) ($_GET['st'] ?? ''));
+if ($st === '') ledger_html_error('访问令牌缺失，请从系统内重新打开');
+$t = link_token_verify($st, 'wo');
+if (!$t) ledger_html_error('访问令牌无效，请从系统内重新打开');
+$siteId = $t['site_id'];
 $marks = implode(',', array_fill(0, count($ids), '?'));
+$check = q_scalar(
+    "SELECT COUNT(*) FROM workorder WHERE is_del = 0 AND site_id = ? AND id IN ($marks)",
+    array_merge([$siteId], $ids)
+);
+if ((int) $check !== count($ids)) ledger_html_error('所选工单与当前站点不匹配');
+
+/* ---------------- 数据：工单 + 检验结果 + 委托单地址，按传入顺序输出 ---------------- */
 $fieldMarks = implode(',', $ids);
 $rows = q_all(
     "SELECT w.*, r.set_press AS r_set_press, r.tightness_press AS r_tightness_press,
@@ -57,9 +72,9 @@ $rows = q_all(
      FROM workorder w
      LEFT JOIN workorder_result r ON r.workorder_id = w.id
      LEFT JOIN commission c ON c.id = w.commission_id
-     WHERE w.is_del = 0 AND w.id IN ($marks)
+     WHERE w.is_del = 0 AND w.site_id = ? AND w.id IN ($marks)
      ORDER BY FIELD(w.id, $fieldMarks)",
-    $ids
+    array_merge([$siteId], $ids)
 );
 if (!$rows) ledger_html_error('未找到对应工单');
 

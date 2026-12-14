@@ -5,7 +5,7 @@ function api_commission_list()
 {
     [$page, $limit, $offset] = page_params();
 
-    $where = 'is_del = 0';
+    $where = 'is_del = 0' . site_scope('');
     $params = [];
 
     $code = trim((string) param('code', ''));
@@ -88,7 +88,7 @@ function api_commission_detail()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    $row = q_one('SELECT * FROM commission WHERE id = ? AND is_del = 0', [$id]);
+    $row = q_one('SELECT * FROM commission WHERE id = ? AND is_del = 0' . site_scope(''), [$id]);
     if (!$row) err('委托单不存在');
     ok(commission_with_valves($row));
 }
@@ -97,16 +97,17 @@ function api_commission_detail()
  * 生成委托单号：WTD + 当前年月(YYYYMM) + 递增序号
  * 序号从 01 起，按月连续递增，超过 99 自然进位为三位（不截断）
  * 例：WTD20261101、WTD20261102 …… WTD20261199、WTD202611100、WTD202611202
- * 取当月最大序号 +1，已软删除的单据同样参与取号，保证单号永不复用
+ * 取当月最大序号 +1，已软删除的单据同样参与取号，保证单号永不复用。
+ * 按站点独立递增：同一编号允许出现在不同站点， uk_code 为 (site_id, code) 复合唯一。
  */
-function next_commission_code()
+function next_commission_code($siteId)
 {
     $prefix = 'WTD' . date('Ym');
     $len    = strlen($prefix) + 1;
     $max    = (int) q_scalar(
         'SELECT IFNULL(MAX(CAST(SUBSTRING(code, ?) AS UNSIGNED)), 0) FROM commission
-         WHERE code REGEXP ?',
-        [$len, '^' . $prefix . '[0-9]+$']
+         WHERE site_id = ? AND code REGEXP ?',
+        [$len, (int) $siteId, '^' . $prefix . '[0-9]+$']
     );
     return $prefix . str_pad((string) ($max + 1), 2, '0', STR_PAD_LEFT);
 }
@@ -116,8 +117,9 @@ function api_commission_add()
 {
     $custId = (int) param('custId', 0);
     if (!$custId) err('请选择使用单位');
-    $cust = q_one('SELECT * FROM unit WHERE id = ? AND is_del = 0', [$custId]);
-    if (!$cust) err('使用单位不存在');
+    // 使用单位必须属于当前账号站点，防止跨站点引用别家的客户资料
+    $cust = q_one('SELECT * FROM unit WHERE id = ? AND is_del = 0' . site_scope(''), [$custId]);
+    if (!$cust) err('使用单位不存在或无权访问', 403);
 
     $valves = param('valves', []);
     if (!is_array($valves) || !count($valves)) err('请至少添加一台安全阀');
@@ -143,11 +145,12 @@ function api_commission_add()
         'delivery_time'     => (string) param('deliveryTime', ''),
         'status'            => 'sign',
         'create_by'         => $user['name'],
+        'site_id'           => current_site_id(),
     ];
 
     $id = 0;
     for ($try = 0; $try < 5; $try++) {
-        $code = next_commission_code();
+        $code = next_commission_code($data['site_id']);
         $data['code'] = $code;
         try {
             $id = q_insert('commission', $data);
@@ -182,8 +185,8 @@ function api_commission_batch_delete()
     $ph = implode(',', array_fill(0, count($ids), '?'));
     db()->beginTransaction();
     try {
-        q_exec("UPDATE commission SET is_del = 1 WHERE id IN ($ph)", $ids);
-        q_exec("UPDATE workorder SET is_del = 1 WHERE commission_id IN ($ph)", $ids);
+        q_exec("UPDATE commission SET is_del = 1 WHERE id IN ($ph)" . site_scope(''), $ids);
+        q_exec("UPDATE workorder SET is_del = 1 WHERE commission_id IN ($ph)" . site_scope(''), $ids);
         db()->commit();
     } catch (Exception $e) {
         db()->rollBack();
@@ -197,7 +200,7 @@ function api_commission_update()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    $row = q_one('SELECT * FROM commission WHERE id = ? AND is_del = 0', [$id]);
+    $row = q_one('SELECT * FROM commission WHERE id = ? AND is_del = 0' . site_scope(''), [$id]);
     if (!$row) err('委托单不存在');
 
     $allow = ['address', 'client', 'client_tel', 'applicant', 'cust_address', 'contact',
@@ -255,6 +258,7 @@ function generate_workorders($row, $baseCode = '')
         unset($woData['id'], $woData['lib_id']);
         $woData['valve_id'] = (int) $v['id'];
         $woData['commission_id'] = (int) $row['id'];
+        $woData['site_id'] = (int) ($row['site_id'] ?? 0) ?: current_site_id();
         $woData['code'] = $row['code'];
         $woData['cust_name'] = $row['cust_name'];
         $woData['client'] = $row['client'];
@@ -285,7 +289,7 @@ function api_commission_sign_qrcode()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    $row = q_one('SELECT * FROM commission WHERE id = ? AND is_del = 0', [$id]);
+    $row = q_one('SELECT * FROM commission WHERE id = ? AND is_del = 0' . site_scope(''), [$id]);
     if (!$row) err('委托单不存在');
 
     // 首次获取时生成签名令牌
@@ -295,15 +299,17 @@ function api_commission_sign_qrcode()
         q_update('commission', ['sign_token' => $token], 'id = ?', [$id]);
     }
 
-    // 二维码地址：优先用 config.php 里配置的 SIGN_BASE_URL（手机需要能访问到电脑，不能用 localhost）
+    // 二维码地址：SIGN_BASE_URL 是完整接口根地址（含 /inspection-api），已带路径，不能再拼 dir
     if (defined('SIGN_BASE_URL') && SIGN_BASE_URL) {
-        $host = rtrim(SIGN_BASE_URL, '/');
+        $base = rtrim(SIGN_BASE_URL, '/');
     } else {
+        // 自动拼接：host 只有域名/IP，需要补上脚本所在目录（/inspection-api）
         $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
         $host = $scheme . '://' . $_SERVER['HTTP_HOST'];
+        $dir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/');
+        $base = $host . $dir;
     }
-    $dir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/');
-    $url = $host . $dir . '/sign.php?t=' . $token;
+    $url = $base . '/sign.php?t=' . $token;
 
     ok([
         'url'      => $url,
@@ -319,7 +325,7 @@ function api_commission_sign_status()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    $row = q_one('SELECT sign_img, sign_time, serial_no FROM commission WHERE id = ? AND is_del = 0', [$id]);
+    $row = q_one('SELECT sign_img, sign_time, serial_no FROM commission WHERE id = ? AND is_del = 0' . site_scope(''), [$id]);
     if (!$row) err('委托单不存在');
     ok([
         'signed'   => !empty($row['sign_img']),
@@ -336,7 +342,7 @@ function ensure_lib_valve($valve)
 {
     $libId = isset($valve['libId']) ? (int) $valve['libId'] : 0;
     if ($libId > 0) {
-        $exists = q_one('SELECT id FROM safety_valve WHERE id = ? AND is_del = 0', [$libId]);
+        $exists = q_one('SELECT id FROM safety_valve WHERE id = ? AND is_del = 0' . site_scope(''), [$libId]);
         if ($exists) {
             return $libId;
         }
@@ -348,6 +354,7 @@ function ensure_lib_valve($valve)
     if (empty($row['unique_code'])) {
         $row['unique_code'] = gen_unique_code();
     }
+    $row['site_id'] = current_site_id();
     return (int) q_insert('safety_valve', $row);
 }
 
@@ -367,6 +374,7 @@ function api_commission_lib_add()
         if (!is_array($v)) continue;
         $row = valve_to_row($v);
         if (!$row) continue;
+        $row['site_id'] = current_site_id();
         $libId = (int) q_insert('safety_valve', $row);
         $out = valve_row(array_merge($row, ['id' => $libId]));
         $out['libId'] = $libId;
@@ -384,7 +392,7 @@ function api_commission_valve_add()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    $row = q_one('SELECT id FROM commission WHERE id = ? AND is_del = 0', [$id]);
+    $row = q_one('SELECT id FROM commission WHERE id = ? AND is_del = 0' . site_scope(''), [$id]);
     if (!$row) err('委托单不存在');
 
     $valves = param('valves', []);
@@ -411,7 +419,7 @@ function api_commission_valve_pool()
 {
     [$page, $limit, $offset] = page_params();
 
-    $where = 's.is_del = 0';
+    $where = 's.is_del = 0' . site_scope('s');
     $params = [];
     $custId = (int) param('custId', 0);
     if ($custId > 0) {
@@ -502,8 +510,12 @@ function api_commission_valve_delete()
 {
     $vid = (int) param('id', 0);
     if (!$vid) err('缺少参数 id');
-    $row = q_one('SELECT id FROM commission_valve WHERE id = ?', [$vid]);
-    if (!$row) err('阀门记录不存在');
+    $row = q_one(
+        'SELECT cv.id FROM commission_valve cv JOIN commission c ON c.id = cv.commission_id
+          WHERE cv.id = ?' . site_scope('c'),
+        [$vid]
+    );
+    if (!$row) err('阀门记录不存在或无权访问', 403);
     q_exec('DELETE FROM commission_valve WHERE id = ?', [$vid]);
     ok(null);
 }
@@ -516,8 +528,12 @@ function api_commission_valve_update()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    $row = q_one('SELECT * FROM commission_valve WHERE id = ?', [$id]);
-    if (!$row) err('阀门记录不存在');
+    $row = q_one(
+        'SELECT cv.* FROM commission_valve cv JOIN commission c ON c.id = cv.commission_id
+          WHERE cv.id = ?' . site_scope('c'),
+        [$id]
+    );
+    if (!$row) err('阀门记录不存在或无权访问', 403);
 
     global $VALVE_FIELDS;
     $data = [];
@@ -538,26 +554,26 @@ function api_commission_valve_update()
 }
 
 /**
- * GET /commission/next_serial：预检流水号默认值 = 全部历史已用最大流水号 + 1（未用过则 01）
- * 流水号全局连续递增，不随月份/年份重置；只有编号前缀（年月）跟当前日期变化。
- * 例：上次 202611123（流水号123）→ 下月默认 124（编号前缀变为 202612）；
- *     上次 202612123 → 次年默认 124（编号前缀变为 202701）。
+ * GET /commission/next_serial：预检流水号默认值 = 当前站点历史已用最大流水号 + 1（未用过则 01）
+ * 流水号按站点独立递增、不随月份/年份重置；只有编号前缀（年月）跟当前日期变化。
+ * 各站点各自从 01 起算，互不影响；超管（不限站点）取全部站点的最大值作为默认，避免撞号。
  * 数据源取校验编号（order_code = 年月6位 + 流水号）去掉前缀后的数字部分，
  * 用正则 '^[0-9]{6}[0-9]+$' 只认新规则编号，排除 JY 开头的旧编号。
  */
 function api_commission_next_serial()
 {
+    $scope = site_scope('');   // 普通账号 = AND site_id IN (本站)；超管 = ''（不限制）
     $max = q_scalar(
         "SELECT MAX(CAST(SUBSTRING(order_code, 7) AS UNSIGNED))
          FROM workorder
-         WHERE is_del = 0 AND order_code REGEXP '^[0-9]{6}[0-9]+$'"
+         WHERE is_del = 0 AND order_code REGEXP '^[0-9]{6}[0-9]+$'" . $scope
     );
     $next = (int) $max + 1;
     // 已用最大编号：流水号最大那条工单的完整校验编号，供列表页提示「编号已用至 XXX」
     // 前缀跟随生成时年月（如 202611123 / 202612454），不是当前年月 + 流水号
     $lastCode = (string) q_scalar(
         "SELECT order_code FROM workorder
-         WHERE is_del = 0 AND order_code REGEXP '^[0-9]{6}[0-9]+$'
+         WHERE is_del = 0 AND order_code REGEXP '^[0-9]{6}[0-9]+$'" . $scope . "
          ORDER BY CAST(SUBSTRING(order_code, 7) AS UNSIGNED) DESC, CAST(order_code AS UNSIGNED) DESC
          LIMIT 1"
     );
@@ -590,7 +606,7 @@ function api_commission_action()
         require_permission($user, $actionPerm[$action]);
     }
 
-    $row = q_one('SELECT * FROM commission WHERE id = ? AND is_del = 0', [$id]);
+    $row = q_one('SELECT * FROM commission WHERE id = ? AND is_del = 0' . site_scope(''), [$id]);
     if (!$row) err('委托单不存在');
 
     switch ($action) {
@@ -627,9 +643,11 @@ function api_commission_action()
             if ($valveCount < 1) $valveCount = 1;
             $serialN = (int) $serial;
             $endN = $serialN + $valveCount - 1;
+            // 仅与本站点委托单比对：站点独立编号后，不同站点允许相同流水号区间
             $others = q_all(
                 "SELECT id, code, serial_no FROM commission
-                 WHERE is_del = 0 AND id <> ? AND serial_no IS NOT NULL AND serial_no <> ''",
+                 WHERE is_del = 0 AND id <> ? AND serial_no IS NOT NULL AND serial_no <> ''"
+                . site_scope(''),
                 [$id]
             );
             foreach ($others as $o) {
@@ -731,7 +749,7 @@ function pending_valve_subquery()
                    ELSE w.status
                END AS valve_status
         FROM commission_valve cv
-        INNER JOIN commission c ON c.id = cv.commission_id AND c.is_del = 0
+        INNER JOIN commission c ON c.id = cv.commission_id AND c.is_del = 0" . site_scope('c') . "
         LEFT JOIN workorder w ON w.id = (
             SELECT w2.id FROM workorder w2
             WHERE w2.is_del = 0

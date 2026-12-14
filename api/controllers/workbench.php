@@ -4,14 +4,14 @@
 function api_workbench_stats()
 {
     $checkedTotal = (int) q_scalar(
-        "SELECT COUNT(*) FROM workorder WHERE is_del=0 AND status IN ('print','done')"
+        "SELECT COUNT(*) FROM workorder WHERE is_del=0 AND status IN ('print','done')" . site_scope('')
     );
     $unchecked = (int) q_scalar(
-        "SELECT COUNT(*) FROM workorder WHERE is_del=0 AND status='print'"
+        "SELECT COUNT(*) FROM workorder WHERE is_del=0 AND status='print'" . site_scope('')
     );
-    $waitTotal = (int) q_scalar("SELECT COUNT(*) FROM workorder WHERE is_del=0 AND status='wait'");
-    $commissionTotal = (int) q_scalar("SELECT COUNT(*) FROM commission WHERE is_del=0");
-    $customerTotal = (int) q_scalar("SELECT COUNT(*) FROM unit WHERE is_del=0");
+    $waitTotal = (int) q_scalar("SELECT COUNT(*) FROM workorder WHERE is_del=0 AND status='wait'" . site_scope(''));
+    $commissionTotal = (int) q_scalar("SELECT COUNT(*) FROM commission WHERE is_del=0" . site_scope(''));
+    $customerTotal = (int) q_scalar("SELECT COUNT(*) FROM unit WHERE is_del=0" . site_scope(''));
 
     ok([
         'checkedTotal'    => $checkedTotal,
@@ -36,17 +36,8 @@ function api_workbench_chart()
     $endMonth   = $startYear === $endYear ? (int) substr($end, 5, 2) : 12;
 
     $params = [$startYear . '-01-01', $endYear . '-12-31'];
-    $siteFilter = '';
-    $site = trim((string) param('site', ''));
-    if ($site !== '') {
-        // 按站点统计：工单校验员所属站点（sys_user.site）匹配所选站点
-        $siteFilter = ' AND EXISTS (
-              SELECT 1 FROM sys_user u
-               WHERE u.name = w.inspector AND u.is_del = 0 AND u.status = 1
-                 AND u.site = ?
-            ) ';
-        $params[] = $site;
-    }
+    // 站点隔离：只统计当前账号所属站点的工单（超管不过滤）
+    $siteFilter = site_scope('w');
 
     // 已审 = 已有检验结果；未审 = 待打印（有结果未打印台账）之外按参考口径取 result 缺失
     $rows = q_all(
@@ -82,14 +73,13 @@ function api_workbench_chart()
 /** 站点下拉（工作台图表筛选用）：有效账号的去重站点 */
 function api_workbench_sites()
 {
+    // 只返回当前账号可访问的站点（超管返回全部），供工作台/筛选下拉使用
     $rows = q_all(
-        "SELECT DISTINCT site FROM sys_user
-          WHERE is_del = 0 AND status = 1 AND site <> ''
-          ORDER BY site"
+        "SELECT id, name FROM site WHERE is_del = 0 AND status = 1" . site_scope_on('id') . " ORDER BY id"
     );
     $list = [];
     foreach ($rows as $r) {
-        $list[] = ['id' => $r['site'], 'name' => $r['site']];
+        $list[] = ['id' => (int) $r['id'], 'name' => $r['name']];
     }
     ok($list);
 }
@@ -104,7 +94,7 @@ function api_rank_inspector()
                   ORDER BY u.id DESC LIMIT 1) AS org,
                 COUNT(*) AS count
          FROM workorder w
-         WHERE w.is_del = 0 AND w.inspector <> ''
+         WHERE w.is_del = 0 AND w.inspector <> ''" . site_scope('w') . "
          GROUP BY w.inspector
          ORDER BY count DESC
          LIMIT 20"
@@ -121,7 +111,7 @@ function api_rank_unit()
 {
     $start = param('start', '');
     $end = param('end', '');
-    $where = 'w.is_del = 0';
+    $where = 'w.is_del = 0' . site_scope('w');
     $params = [];
     if ($start) {
         $where .= ' AND w.create_time >= ?';
@@ -156,33 +146,41 @@ function api_unit_list()
     $clientTel = trim((string) param('clientTel', ''));   // 联系人电话
     $entrustTel = trim((string) param('entrustTel', '')); // 委托人电话
 
-    $where = ['is_del=0'];
+    $where = ['u.is_del=0' . site_scope_on('u.site_id')];
     $args = [];
+    // 站点筛选（仅超管生效：非超管已被 site_scope 限定在本站点）
+    $siteId = (int) param('siteId', 0);
+    if ($siteId) {
+        $where[] = 'u.site_id = ?';
+        $args[] = $siteId;
+    }
     if ($keyword !== '') {
-        $where[] = '(name LIKE ? OR client LIKE ?)';
+        $where[] = '(u.name LIKE ? OR u.client LIKE ?)';
         $args[] = '%' . $keyword . '%';
         $args[] = '%' . $keyword . '%';
     }
     if ($userName !== '') {
-        $where[] = 'user_name LIKE ?';
+        $where[] = 'u.user_name LIKE ?';
         $args[] = '%' . $userName . '%';
     }
     if ($client !== '') {
-        $where[] = 'client LIKE ?';
+        $where[] = 'u.client LIKE ?';
         $args[] = '%' . $client . '%';
     }
     if ($clientTel !== '') {
-        $where[] = 'client_tel LIKE ?';
+        $where[] = 'u.client_tel LIKE ?';
         $args[] = '%' . $clientTel . '%';
     }
     if ($entrustTel !== '') {
-        $where[] = 'entrust_tel LIKE ?';
+        $where[] = 'u.entrust_tel LIKE ?';
         $args[] = '%' . $entrustTel . '%';
     }
-    $sql = 'SELECT id, user_name, mobile, name, identity, address, client, client_tel, entrust_client, entrust_tel, bank_name, apply_unit, tax_no, last_login_time, last_login_ip FROM unit WHERE ' . implode(' AND ', $where) . ' ORDER BY id';
+    $sql = 'SELECT u.*, s.name AS site_name FROM unit u LEFT JOIN site s ON s.id = u.site_id AND s.is_del = 0 WHERE ' . implode(' AND ', $where) . ' ORDER BY u.id';
     $mapper = function ($r) {
         return [
             'id' => (int) $r['id'],
+            'siteId' => (int) ($r['site_id'] ?? 0),
+            'siteName' => isset($r['site_name']) ? (string) $r['site_name'] : '',
             'userName' => isset($r['user_name']) ? (string) $r['user_name'] : '',
             'mobile' => isset($r['mobile']) ? (string) $r['mobile'] : '',
             'name' => $r['name'],
@@ -204,7 +202,7 @@ function api_unit_list()
     $pageParam = param('page', null);
     if ($pageParam !== null && $pageParam !== '') {
         [$page, $limit, $offset] = page_params();
-        $total = q_scalar('SELECT COUNT(*) FROM unit WHERE ' . implode(' AND ', $where), $args);
+        $total = q_scalar('SELECT COUNT(*) FROM unit u WHERE ' . implode(' AND ', $where), $args);
         $pageSql = $sql . ' LIMIT ' . $limit . ' OFFSET ' . $offset;
         $rows = $args ? q_all($pageSql, $args) : q_all($pageSql);
         ok(page_data(array_map($mapper, $rows), $total, $page, $limit));
@@ -219,6 +217,7 @@ function api_unit_add()
     $name = trim((string) param('name', ''));
     if ($name === '') err('请输入单位名称');
     $id = q_insert('unit', [
+        'site_id'   => current_site_id(),
         'user_name' => (string) param('userName', ''),
         'mobile'    => (string) param('mobile', ''),
         'name'      => $name,
@@ -240,7 +239,7 @@ function api_unit_update()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    $row = q_one('SELECT id FROM unit WHERE id = ? AND is_del = 0', [$id]);
+    $row = q_one('SELECT id FROM unit WHERE id = ? AND is_del = 0' . site_scope(''), [$id]);
     if (!$row) err('客户不存在');
 
     $data = [];
@@ -257,7 +256,7 @@ function api_unit_reset_password()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    $row = q_one('SELECT id, name FROM unit WHERE id = ? AND is_del = 0', [$id]);
+    $row = q_one('SELECT id, name FROM unit WHERE id = ? AND is_del = 0' . site_scope(''), [$id]);
     if (!$row) err('客户不存在');
     $newPwd = trim((string) param('password', ''));
     if ($newPwd === '') $newPwd = '123456';
@@ -270,6 +269,6 @@ function api_unit_delete()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    q_update('unit', ['is_del' => 1], 'id = ?', [$id]);
+    q_update('unit', ['is_del' => 1], 'id = ?' . site_scope(''), [$id]);
     ok(null);
 }

@@ -4,13 +4,35 @@ import { ref, reactive, computed, h, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import { NButton, NSpace, NTag, NPopconfirm } from 'naive-ui'
 import { useRoleStore } from '@/store/role'
+import { useUserStore } from '@/store/user'
+import request from '@/utils/request'
 import { asyncRoutes } from '@/router'
 import { hasPerm } from '@/utils/permission'
 
 const message = useMessage()
 const roleStore = useRoleStore()
+const userStore = useUserStore()
+// 超级管理员（权限含 *）可查看/管理所有站点角色；普通账号锁定在本站点
+const isSuperAdmin = () => (userStore.permissions || []).includes('*')
+
+/* ---------------- 站点筛选 ---------------- */
+const filter = reactive({ siteId: null })
+const siteOptions = ref([])
+
+async function loadSiteOptions() {
+  try {
+    // 站点管理接口本身已按站点隔离：普通账号只会拿到本站点，超管拿到全部
+    const data = await request.get('/system/site/list', { page: 1, limit: 200 })
+    siteOptions.value = (data.list || []).map((s) => ({ label: s.name, value: s.id }))
+  } catch {}
+}
+
+function onSiteFilterChange() {
+  roleStore.fetchRoles(filter.siteId).catch((e) => notifyError(message, e, '加载角色列表失败'))
+}
 
 onMounted(() => {
+  loadSiteOptions()
   roleStore.fetchRoles().catch((e) => notifyError(message, e, '加载角色列表失败'))
 })
 
@@ -52,6 +74,7 @@ const parentMap = {}
 })(permTree)
 
 const columns = [
+  { title: '站点', key: 'siteName', width: 150, ellipsis: { tooltip: true } },
   { title: '角色名称', key: 'label', width: 140, ellipsis: { tooltip: true } },
   { title: '角色标识', key: 'name', width: 120, ellipsis: { tooltip: true } },
   {
@@ -188,10 +211,20 @@ async function savePerms() {
 
 /* ---------- 新增角色 ---------- */
 const showAdd = ref(false)
-const addForm = reactive({ label: '', name: '', remark: '' })
+const addForm = reactive({ siteId: null, label: '', name: '', remark: '' })
 const savingAdd = ref(false)
 
+function openAdd() {
+  // 普通账号新增角色时默认锁定本站点
+  Object.assign(addForm, { siteId: isSuperAdmin() ? null : userStore.siteId, label: '', name: '', remark: '' })
+  showAdd.value = true
+}
+
 async function addRole() {
+  if (!addForm.siteId) {
+    message.warning('请选择站点')
+    return
+  }
   if (!addForm.label || !addForm.name) {
     message.warning('请填写角色名称和标识')
     return
@@ -199,7 +232,6 @@ async function addRole() {
   savingAdd.value = true
   try {
     await roleStore.addRole({ ...addForm })
-    Object.assign(addForm, { label: '', name: '', remark: '' })
     showAdd.value = false
     message.success('新增角色成功')
   } catch (e) {
@@ -223,11 +255,26 @@ const roleList = computed(() => roleStore.roles)
 
 <template>
   <div class="page-card">
+    <n-form size="small" label-placement="left" :show-feedback="false" class="search-form">
+      <n-grid :cols="24" :x-gap="12">
+        <n-form-item-gi :span="6" label="站点">
+          <n-select
+            v-model:value="filter.siteId"
+            placeholder="请选择"
+            clearable
+            :options="siteOptions"
+            :disabled="!isSuperAdmin()"
+            @update:value="onSiteFilterChange"
+          />
+        </n-form-item-gi>
+      </n-grid>
+    </n-form>
+
     <div class="toolbar">
       <n-alert type="info" :show-icon="false" style="flex: 1">
-        在「权限设置」中为角色勾选可访问的菜单与操作权限，保存后重新登录即可生效。
+        在「权限设置」中为角色勾选可访问的菜单与操作权限，保存后重新登录即可生效。角色按站点隔离，各站点互不影响。
       </n-alert>
-      <n-button type="primary" v-perm="'system:role:add'" @click="showAdd = true">新增角色</n-button>
+      <n-button type="primary" v-perm="'system:role:add'" @click="openAdd">新增角色</n-button>
     </div>
 
     <n-data-table :columns="columns" :data="roleList" :loading="roleStore.loading" />
@@ -260,6 +307,15 @@ const roleList = computed(() => roleStore.roles)
 
     <n-modal v-model:show="showAdd" preset="card" title="新增角色" style="width: 440px">
       <n-form label-placement="left" label-width="80">
+        <n-form-item label="站点" required>
+          <n-select
+            v-model:value="addForm.siteId"
+            placeholder="请选择"
+            :options="siteOptions"
+            :disabled="!isSuperAdmin()"
+          />
+          <span v-if="!isSuperAdmin()" class="site-hint">仅可在本站点下新增角色</span>
+        </n-form-item>
         <n-form-item label="角色名称" required>
           <n-input v-model:value="addForm.label" placeholder="如：质检员" />
         </n-form-item>
@@ -281,6 +337,17 @@ const roleList = computed(() => roleStore.roles)
 </template>
 
 <style lang="scss" scoped>
+.search-form {
+  padding-bottom: 4px;
+  border-bottom: 1px dashed #e5e5e5;
+  margin-bottom: 4px;
+}
+
+.site-hint {
+  color: #999;
+  font-size: 12px;
+}
+
 .toolbar {
   display: flex;
   align-items: center;

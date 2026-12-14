@@ -44,6 +44,8 @@ function api_login()
         'account'     => $user['account'],
         'unitName'    => $user['unit_name'],
         'identity'    => $user['identity'],
+        'siteId'      => (int) ($user['site_id'] ?? 0),
+        'siteName'    => current_site_name($user),
         'permissions' => user_permissions($user),
     ]);
 }
@@ -70,6 +72,8 @@ function api_user_info()
         'sign'        => $user['sign'],
         'lastTime'    => $user['last_time'],
         'lastIp'      => $user['last_ip'],
+        'siteId'      => (int) ($user['site_id'] ?? 0),
+        'siteName'    => current_site_name($user),
         'permissions' => user_permissions($user),
     ]);
 }

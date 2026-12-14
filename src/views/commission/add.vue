@@ -1,6 +1,6 @@
 <script setup>
 import { notifyError } from '@/utils/apiError'
-import { ref, reactive, computed, h, onMounted } from 'vue'
+import { ref, reactive, computed, watch, h, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useMessage } from 'naive-ui'
 import { NButton, NSpace, NPopconfirm } from 'naive-ui'
@@ -18,6 +18,7 @@ const store = useBusinessStore()
 
 /* 本页需要：使用单位下拉 + 安全阀库（从库中选择阀门） */
 onMounted(() => {
+  store.fetchSites().catch(() => {})
   store.fetchUnits().catch(() => {})
   store.fetchValves().catch(() => {})
 })
@@ -39,6 +40,14 @@ const form = reactive({
   deliverer: '',
   deliveryTime: Date.now()
 })
+
+/* 检验单位默认取当前账号所属站点，兼容异步加载的站点列表 */
+watch(
+  () => store.examUnits,
+  (units) => {
+    if (!form.examName && units.length) form.examName = units[0]
+  }
+)
 
 const rules = {
   custId: { required: true, message: '请选择使用单位', trigger: ['change','blur'],type:'number'},

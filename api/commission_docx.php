@@ -13,6 +13,7 @@
 error_reporting(E_ERROR | E_PARSE);
 require __DIR__ . '/config.php';
 require __DIR__ . '/lib/db.php';
+require_once __DIR__ . '/lib/link_token.php';
 require_once __DIR__ . '/lib/sign_img.php';
 require_once __DIR__ . '/lib/xlsx_tpl.php';
 require_once __DIR__ . '/lib/convert.php';   // xlsx→PDF 队列转换（B 端「打印」用）
@@ -38,7 +39,13 @@ function commission_html_error($msg)
 $id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
 if (!$id) commission_html_error('缺少委托单参数 id');
 
-$c = q_one('SELECT * FROM commission WHERE id = ? AND is_del = 0', [$id]);
+// 站点绑定：委托单 id 虽全局唯一，仍校验令牌里的站点归属，防止猜 id 读到别家委托单
+$st = trim((string) ($_GET['st'] ?? ''));
+if ($st === '') commission_html_error('访问令牌缺失，请从系统内重新打开');
+$t = link_token_one_id($st, 'co');
+if (!$t || $t['id'] !== $id) commission_html_error('访问令牌无效，请从系统内重新打开');
+
+$c = q_one('SELECT * FROM commission WHERE id = ? AND site_id = ? AND is_del = 0', [$id, $t['site_id']]);
 if (!$c) commission_html_error('未找到对应委托单');
 
 $valves = q_all('SELECT * FROM commission_valve WHERE commission_id = ? ORDER BY id', [$id]);
@@ -72,9 +79,10 @@ if ($accUser && !empty($accUser['sign'])) {
     if (is_file($asp)) $accSignPng = (string) file_get_contents(sign_prepare_png($asp));
 }
 
-/* 缓存路径：uploads/commission/{委托年月}/{编号}_commission.xlsx */
+/* 缓存路径：uploads/commission/{site}/{委托年月}/{编号}_commission.xlsx（按站点分层，避免编号撞车覆盖） */
 $m = $c['create_time'] ? date('Ym', strtotime($c['create_time'])) : date('Ym');
-$xlsxPath = __DIR__ . '/uploads/commission/' . $m . '/' . $c['code'] . '_commission.xlsx';
+$sub = (int) ($c['site_id'] ?? 0) > 0 ? 's' . (int) $c['site_id'] . '/' : '';
+$xlsxPath = __DIR__ . '/uploads/commission/' . $sub . $m . '/' . $c['code'] . '_commission.xlsx';
 @mkdir(dirname($xlsxPath), 0777, true);
 
 /* 数据更新（签名/修改）晚于缓存则重建 */

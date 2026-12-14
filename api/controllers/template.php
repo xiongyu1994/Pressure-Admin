@@ -22,7 +22,8 @@ function tpl_row($r)
 /** GET /system/tpl/list {siteId?, type?, page?, limit?} */
 function api_tpl_list()
 {
-    $where = ['t.is_del = 0'];
+    // 站点隔离：非超管只能看到本站点模板（站点的筛选下拉由 /system/site/list 一并隔离）
+    $where = ['t.is_del = 0' . site_scope_on('t.site_id')];
     $args = [];
     $siteId = (int) param('siteId', 0);
     $type = trim((string) param('type', ''));
@@ -53,6 +54,7 @@ function api_tpl_types()
 function api_tpl_add()
 {
     $siteId = (int) param('siteId', 0);
+    if (user_site_ids()) $siteId = current_site_id();   // 非超管只能在本站点下建模板
     $type = trim((string) param('type', ''));
     $name = trim((string) param('name', ''));
     if (!$siteId) err('请选择站点');
@@ -74,11 +76,19 @@ function api_tpl_update()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    if (!q_scalar('SELECT id FROM tpl WHERE id = ? AND is_del = 0', [$id])) err('模版不存在');
+    $tpl = q_one('SELECT site_id FROM tpl WHERE id = ? AND is_del = 0', [$id]);
+    if (!$tpl) err('模版不存在');
+    assert_site_owner($tpl, '模版不存在或无权操作');
     $data = [];
     foreach (['siteId' => 'site_id', 'type' => 'type', 'name' => 'name', 'status' => 'status', 'fileName' => 'file_name', 'filePath' => 'file_path'] as $camel => $snake) {
         $v = param($camel);
-        if ($v !== null) $data[$snake] = $snake === 'site_id' ? (int) $v : $v;
+        if ($v === null) continue;
+        if ($snake === 'site_id') {
+            // 非超管不能把模板挪到别的站点
+            $data[$snake] = user_site_ids() ? current_site_id() : (int) $v;
+        } else {
+            $data[$snake] = $v;
+        }
     }
     if (isset($data['type']) && !in_array($data['type'], TPL_TYPES, true)) err('模版类型不合法');
     if (!$data) err('没有需要修改的字段');
@@ -92,6 +102,9 @@ function api_tpl_status()
     $id = (int) param('id', 0);
     $status = (int) param('status', 1);
     if (!$id) err('缺少参数 id');
+    $tpl = q_one('SELECT site_id FROM tpl WHERE id = ? AND is_del = 0', [$id]);
+    if (!$tpl) err('模版不存在');
+    assert_site_owner($tpl, '模版不存在或无权操作');
     q_update('tpl', ['status' => $status === 0 ? 0 : 1], 'id = ?', [$id]);
     ok(null);
 }
@@ -101,6 +114,9 @@ function api_tpl_delete()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
+    $tpl = q_one('SELECT site_id FROM tpl WHERE id = ? AND is_del = 0', [$id]);
+    if (!$tpl) err('模版不存在');
+    assert_site_owner($tpl, '模版不存在或无权操作');
     q_update('tpl', ['is_del' => 1], 'id = ?', [$id]);
     ok(null);
 }

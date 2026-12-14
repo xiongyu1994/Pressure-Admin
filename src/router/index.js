@@ -170,6 +170,21 @@ export const asyncRoutes = [
             { perm: 'workorder:all:export', label: '导出打标记录' }
           ]
         }
+      },
+      {
+        path: '/workorder/allSite',
+        name: 'WorkorderAllSite',
+        component: () => import('@/views/workorder/allSite.vue'),
+        meta: {
+          title: '全站点已完成',
+          permission: 'workorder:all',
+          /** superOnly：仅「超级管理员」身份可见（permission store 与路由守卫双重校验） */
+          superOnly: true,
+          buttons: [
+            { perm: 'workorder:all:print', label: '打印报告 / 记录 / 台账' },
+            { perm: 'workorder:all:export', label: '导出打标记录' }
+          ]
+        }
       }
     ]
   },
@@ -354,14 +369,22 @@ router.beforeEach(async (to) => {
   // 首次进入或刷新后：先同步服务端最新权限（含按钮权限），再按权限动态注册路由
   if (!permissionStore.isGenerated) {
     await userStore.syncPermissions().catch(() => {})
-    permissionStore.generateRoutes(userStore.permissions)
+    // 「超级管理员」身份标识：superOnly 页面（全站点已完成）仅对该身份可见
+    const isSuperAdmin = userStore.roles[0] === '超级管理员'
+    permissionStore.generateRoutes(userStore.permissions, isSuperAdmin)
     // 菜单显隐配置只在首次进入 / 刷新后拉取一次（侧边栏共用），切换页面不再重复请求
     // 业务数据不在这里预加载，由各页面自己按需调用所需接口
     const { useMenuStore } = await import('@/store/menu')
     await useMenuStore()
       .fetchMenus()
       .catch(() => {})
+    // superOnly 页面直接输 URL 时的兜底守卫（路由已注册，meta 可读）
+    if (to.meta && to.meta.superOnly && !isSuperAdmin) return '/dashboard'
     return { ...to, replace: true }
+  }
+  // 路由已生成后访问 superOnly 页面的守卫
+  if (to.meta && to.meta.superOnly && userStore.roles[0] !== '超级管理员') {
+    return '/dashboard'
   }
   return true
 })

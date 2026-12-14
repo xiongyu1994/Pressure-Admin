@@ -7,7 +7,7 @@ import { useBusinessStore, WORKORDER_STATUS } from '@/store/business'
 import { hasPerm } from '@/utils/permission'
 import { notifyQueryError, notifyError } from '@/utils/apiError'
 import { printPdfUrls, downloadTxt, printPdfUrl} from '@/utils/print'
-import { API_BASE } from '@/utils/request'
+import request, { API_BASE } from '@/utils/request'
 import SubmitResultModal from './SubmitResultModal.vue'
 import BatchSubmitResultModal from './BatchSubmitResultModal.vue'
 import WorkorderDetail from './WorkorderDetail.vue'
@@ -20,12 +20,18 @@ const props = defineProps({
   /** 是否显示校验人/校验时间列 */
   showInspector: { type: Boolean, default: false },
   /** 是否显示批量打印工具栏 */
-  batchPrint: { type: Boolean, default: false }
+  batchPrint: { type: Boolean, default: false },
+  /** 超管全站点页面：显示站点筛选下拉与站点列（仅超管可见的页面使用） */
+  showSite: { type: Boolean, default: false }
 })
 
 const message = useMessage()
 const dialog = useDialog()
 const store = useBusinessStore()
+
+/** 公开报告入口的站点令牌参数：列表行由后端按 id+site 签发，拼链接时必须带上，
+ *  否则站点独立编号后同编号会串到别的站点（或被判为多条记录拒绝）。 */
+const stParam = (row) => (row?.st ? `&st=${encodeURIComponent(row.st)}` : '')
 
 /* 工单相关页面共用本组件：进入页面时按当前状态 + 分页参数查工单列表 */
 const pagination = reactive({
@@ -65,6 +71,7 @@ function queryParams() {
   if (filters.orderCode) p.orderCode = filters.orderCode
   if (filters.custName) p.custName = filters.custName
   if (filters.manuNo) p.manuNo = filters.manuNo
+  if (props.showSite && filters.siteId) p.siteId = filters.siteId
   if (filters.dateRange && filters.dateRange.length === 2) {
     p.dateStart = fmtDay(filters.dateRange[0])
     p.dateEnd = fmtDay(filters.dateRange[1])
@@ -93,7 +100,18 @@ async function doFetch() {
 onMounted(() => {
   pagination.page = 1
   doFetch()
+  if (props.showSite) loadSiteOptions()
 })
+
+/** 站点下拉选项（超管全站点页面用）：站点列表接口本身按站点隔离，超管可见全部 */
+const siteOptions = ref([])
+
+async function loadSiteOptions() {
+  try {
+    const data = await request.get('/system/site/list', { page: 1, limit: 200 })
+    siteOptions.value = (data.list || []).map((s) => ({ label: s.name, value: s.id }))
+  } catch {}
+}
 
 /* ---------------- 筛选 ---------------- */
 const filters = reactive({
@@ -101,6 +119,7 @@ const filters = reactive({
   orderCode: '',
   custName: '',
   manuNo: '',
+  siteId: null,
   dateRange: null
 })
 
@@ -115,6 +134,7 @@ async function resetSearch() {
   filters.orderCode = ''
   filters.custName = ''
   filters.manuNo = ''
+  filters.siteId = null
   filters.dateRange = null
   pagination.page = 1
   await doFetch()
@@ -214,6 +234,9 @@ const columns = computed(() => {
   ]
   if (props.showRejectReason) {
     cols.push({ title: '退回原因', key: 'rejectReason',   minWidth: 160, ellipsis: { tooltip: true } })
+  }
+  if (props.showSite) {
+    cols.push({ title: '站点', key: 'siteName', width: 110, ellipsis: { tooltip: true } })
   }
   cols.push(
     { title: '检验编号', key: 'orderCode', width: 130, fixed: 'left', sorter: 'default', ellipsis: { tooltip: true } },
@@ -510,7 +533,7 @@ async function confirmPrintReport() {
   docxLoading.value = true
   try {
     await printPdfUrl(
-      `${API_BASE}/report.php?code=${encodeURIComponent(row.orderCode)}&fmt=pdf`,
+      `${API_BASE}/report.php?code=${encodeURIComponent(row.orderCode)}${stParam(row)}&fmt=pdf`,
       `校验报告_${row.orderCode}`
     )
     reportShow.value = false
@@ -538,7 +561,7 @@ async function confirmPrintRecord() {
   recordLoading.value = true
   try {
     await printPdfUrl(
-      `${API_BASE}/record.php?code=${encodeURIComponent(row.orderCode)}&fmt=pdf`,
+      `${API_BASE}/record.php?code=${encodeURIComponent(row.orderCode)}${stParam(row)}&fmt=pdf`,
       `校验记录_${row.orderCode}`
     )
     recordShow.value = false
@@ -556,7 +579,7 @@ async function downloadReportDocx() {
   if (!row || docxLoading.value) return
   docxLoading.value = true
   try {
-    const url = `${API_BASE}/report.php?code=${encodeURIComponent(row.orderCode)}&fmt=docx`
+    const url = `${API_BASE}/report.php?code=${encodeURIComponent(row.orderCode)}${stParam(row)}&fmt=docx`
     const res = await fetch(url)
     const ct = res.headers.get('content-type') || ''
     if (!res.ok || !ct.includes('wordprocessingml')) {
@@ -587,7 +610,7 @@ async function downloadRecordDocx() {
   if (!row || recordLoading.value) return
   recordLoading.value = true
   try {
-    const url = `${API_BASE}/record.php?code=${encodeURIComponent(row.orderCode)}`
+    const url = `${API_BASE}/record.php?code=${encodeURIComponent(row.orderCode)}${stParam(row)}`
     const res = await fetch(url)
     const ct = res.headers.get('content-type') || ''
     if (!res.ok || !ct.includes('wordprocessingml')) {
@@ -626,7 +649,7 @@ async function batchPrintReport() {
   batchPrintLoading.value = true
   try {
     await printPdfUrls(
-      rows.map((r) => `${API_BASE}/report.php?code=${encodeURIComponent(r.orderCode)}`),
+      rows.map((r) => `${API_BASE}/report.php?code=${encodeURIComponent(r.orderCode)}${stParam(r)}`),
       '批量校验报告'
     )
     if (props.status === 'print') markPrintedSafe(rows.map((r) => r.id))
@@ -647,7 +670,7 @@ async function batchPrintRecord() {
   batchPrintLoading.value = true
   try {
     await printPdfUrls(
-      rows.map((r) => `${API_BASE}/record.php?code=${encodeURIComponent(r.orderCode)}&fmt=pdf`),
+      rows.map((r) => `${API_BASE}/record.php?code=${encodeURIComponent(r.orderCode)}${stParam(r)}&fmt=pdf`),
       '批量校验记录'
     )
     if (props.status === 'print') markPrintedSafe(rows.map((r) => r.id))
@@ -681,7 +704,7 @@ async function downloadLedger(rows) {
   if (ledgerLoading.value) return
   ledgerLoading.value = true
   try {
-    const res = await fetch(`${API_BASE}/ledger.php?ids=${rows.map((r) => r.id).join(',')}`)
+    const res = await fetch(`${API_BASE}/ledger.php?ids=${rows.map((r) => r.id).join(',')}${stParam(rows[0])}`)
     const ct = res.headers.get('content-type') || ''
     if (!res.ok || !ct.includes('spreadsheetml')) {
       throw new Error('台账生成失败，请检查模板管理中的台账模板')
@@ -735,7 +758,7 @@ const buildMarkLine = (w) => {
   const nP = ok(markNextDate(w)) ? markDateParts(markNextDate(w)) : ['', '', '', '', '']
   const sp = Number(w.setPress) || 0
   const manuNo = w.manuNo || ''
-  const reportUrl = `${API_BASE}/report.php?code=${encodeURIComponent(w.orderCode)}`
+  const reportUrl = `${API_BASE}/report.php?code=${encodeURIComponent(w.orderCode)}${stParam(w)}`
   return [
     manuNo,                              // 1 产品编号
     sp.toFixed(2),                       // 2 整定压力
@@ -779,6 +802,16 @@ function rowProps(row) {
     <!-- 筛选区 -->
     <n-form size="small" :show-feedback="false" label-placement="left" class="search-form">
       <n-grid :cols="24" :x-gap="12" :y-gap="12">
+        <n-form-item-gi v-if="showSite" :span="8" label="站点">
+          <n-select
+            v-model:value="filters.siteId"
+            placeholder="全部站点"
+            clearable
+            filterable
+            :options="siteOptions"
+            @update:value="doSearch"
+          />
+        </n-form-item-gi>
         <n-form-item-gi :span="8" label="委托单号">
           <n-input v-model:value="filters.code" placeholder="请输入" clearable @keyup.enter="doSearch" />
         </n-form-item-gi>

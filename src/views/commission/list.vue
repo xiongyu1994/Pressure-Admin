@@ -17,6 +17,9 @@ const router = useRouter()
 const message = useMessage()
 const store = useBusinessStore()
 
+/** 委托单公开入口的站点令牌参数（后端随列表行下发，按委托单 id+site 签发） */
+const stParam = (row) => (row?.st ? `&st=${encodeURIComponent(row.st)}` : '')
+
 /* 进入本页只查本页需要的接口：委托单列表 + 使用单位下拉 */
 const pagination = reactive({
   page: 1,
@@ -575,7 +578,7 @@ async function confirmPrintCommission() {
   if (!row || printLoading.value) return
   printLoading.value = true
   try {
-    await printPdfUrl(`${API_BASE}/commission_docx.php?id=${row.id}&fmt=pdf`, `安全阀校验委托单_${row.code}`)
+    await printPdfUrl(`${API_BASE}/commission_docx.php?id=${row.id}${stParam(row)}&fmt=pdf`, `安全阀校验委托单_${row.code}`)
     printShow.value = false
   } catch (e) {
     notifyError(message, e, '打印失败')
@@ -590,7 +593,7 @@ async function downloadCommissionXlsx() {
   if (!row || printLoading.value) return
   printLoading.value = true
   try {
-    const url = `${API_BASE}/commission_docx.php?id=${row.id}`
+    const url = `${API_BASE}/commission_docx.php?id=${row.id}${stParam(row)}`
     const res = await fetch(url)
     const ct = res.headers.get('content-type') || ''
     if (!res.ok || !ct.includes('spreadsheetml')) {

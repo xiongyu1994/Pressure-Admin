@@ -5,7 +5,8 @@ function api_sysuser_list()
 {
     [$page, $limit, $offset] = page_params();
 
-    $where = 'is_del = 0';
+    // 站点隔离：非超管只能看到本站点的账号（超管不过滤）
+    $where = 'is_del = 0' . site_scope('');
     $params = [];
     foreach (['name' => 'name', 'account' => 'account', 'phone' => 'phone', 'unitName' => 'unit_name'] as $key => $col) {
         $v = trim((string) param($key, ''));
@@ -28,19 +29,31 @@ function api_sysuser_list()
 
     $total = q_scalar("SELECT COUNT(*) FROM sys_user WHERE $where", $params);
     $rows = q_all(
-        "SELECT id, account, name, phone, unit_name, site, identity, sign, status, last_time, last_ip, create_time
+        "SELECT id, account, name, phone, unit_name, site, site_id, identity, sign, status, last_time, last_ip, create_time
          FROM sys_user WHERE $where ORDER BY $orderBy LIMIT $limit OFFSET $offset",
         $params
     );
 
-    $list = array_map(function ($r) {
+    // 站点名称以 site 表为准（历史数据的 site 文本可能已改名，仅作兜底展示）
+    $siteNames = [];
+    foreach (q_all('SELECT id, name FROM site WHERE is_del = 0') as $sr) {
+        $siteNames[(int) $sr['id']] = $sr['name'];
+    }
+
+    $list = array_map(function ($r) use ($siteNames) {
+        $sid = isset($r['site_id']) ? (int) $r['site_id'] : 0;
         return [
             'id'        => (int) $r['id'],
             'account'   => $r['account'],
             'name'      => $r['name'],
             'phone'     => $r['phone'],
             'unitName'  => $r['unit_name'],
-            'site'      => isset($r['site']) ? (string) $r['site'] : '',
+            'site'      => $sid > 0 && isset($siteNames[$sid])
+                ? $siteNames[$sid]
+                : (trim((string) ($r['identity'] ?? '')) === '超级管理员'
+                    ? '全部站点'
+                    : (isset($r['site']) ? (string) $r['site'] : '')),
+            'siteId'    => $sid,
             'identity'  => $r['identity'],
             'sign'      => $r['sign'] ? true : false,
             'signImg'   => (string) $r['sign'],
@@ -54,6 +67,15 @@ function api_sysuser_list()
     ok(page_data($list, $total, $page, $limit));
 }
 
+/** 站点名称（可逗号分隔）→ 站点 id；找不到返回 0（兼容旧版前端只传名称） */
+function site_id_by_names($site)
+{
+    $names = array_values(array_filter(array_map('trim', explode(',', (string) $site))));
+    if (!$names) return 0;
+    $ph = implode(',', array_fill(0, count($names), '?'));
+    return (int) q_scalar("SELECT id FROM site WHERE is_del = 0 AND name IN ($ph) ORDER BY id LIMIT 1", $names);
+}
+
 function api_sysuser_add()
 {
     $account = trim((string) param('account', ''));
@@ -65,15 +87,27 @@ function api_sysuser_add()
         err('账号已存在');
     }
 
+    $identity = (string) param('identity', '检验人员');
+    if ($identity === '超级管理员' && !can_manage_super_admin()) {
+        err('只有超级管理员可以创建超级管理员账号', 403);
+    }
+
+    // 超级管理员不绑定站点，全站点数据可见
+    $siteId = $identity === '超级管理员' ? 0 : (int) param('siteId', 0);
+    if (!$siteId && $identity !== '超级管理员') $siteId = site_id_by_names((string) param('site', ''));
+    if (user_site_ids() && $identity !== '超级管理员') $siteId = current_site_id();   // 站点管理员只能在本站点下建账号
+    $siteName = $siteId > 0 ? (string) q_scalar('SELECT name FROM site WHERE id = ? AND is_del = 0', [$siteId]) : '';
+
     $id = q_insert('sys_user', [
         'account'    => $account,
         'password'   => md5($password),
         'name'       => $name,
         'phone'      => (string) param('phone', ''),
         'unit_name'  => (string) param('unitName', ''),
-        'site'       => (string) param('site', ''),
-        'identity'   => (string) param('identity', '检验人员'),
-        'permissions'=> identity_default_perms((string) param('identity', '检验人员')),
+        'site'       => $siteName,
+        'site_id'    => $siteId,
+        'identity'   => $identity,
+        'permissions'=> identity_default_perms($identity),
         'sign'       => (string) param('sign', ''),
         'status'     => (int) param('status', 1) === 0 ? 0 : 1,
     ]);
@@ -84,6 +118,7 @@ function api_sysuser_add()
 function identity_default_perms($identity)
 {
     $map = [
+        '超级管理员' => '*',
         '管理员'   => '*',
         '录入人员' => 'dashboard,commission,commission:add,commission:add:submit,commission:add:valve,commission:list,commission:list:view,commission:list:add,commission:list:edit,commission:list:sign,commission:list:precheck',
         '检验人员' => 'dashboard,workorder,workorder:wait,workorder:wait:submit,workorder:inspection,workorder:inspection:result,workorder:all',
@@ -98,13 +133,31 @@ function api_sysuser_update()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    if (!q_scalar('SELECT id FROM sys_user WHERE id = ? AND is_del = 0', [$id])) err('账号不存在');
+    $existing = q_one('SELECT site_id, identity FROM sys_user WHERE id = ?', [$id]) ?: [];
+    assert_site_owner($existing, '账号不存在或无权操作');
+
+    $identity = param('identity') !== null
+        ? (string) param('identity')
+        : (string) ($existing['identity'] ?? '检验人员');
+    if ($identity === '超级管理员' && !can_manage_super_admin()) {
+        err('只有超级管理员可以创建或修改超级管理员账号', 403);
+    }
 
     $data = [];
     foreach (['name', 'phone', 'unit_name', 'site', 'identity', 'permissions', 'sign', 'status'] as $snake) {
         $camel = lcfirst(str_replace('_', '', ucwords($snake, '_')));
         $v = param($camel, param($snake));
         if ($v !== null) $data[$snake] = $v;
+    }
+    // 站点归属：传 siteId 时同步写入 site 列（名称展示用）
+    if (param('siteId') !== null || param('site') !== null || $identity === '超级管理员') {
+        $siteId = $identity === '超级管理员' ? 0 : (int) param('siteId', 0);
+        if (!$siteId && $identity !== '超级管理员') $siteId = site_id_by_names((string) param('site', ''));
+        if (user_site_ids() && $identity !== '超级管理员') $siteId = current_site_id();  // 站点管理员不能把账号挪到别的站点
+        $data['site_id'] = $siteId;
+        $data['site'] = $siteId > 0
+            ? (string) q_scalar('SELECT name FROM site WHERE id = ? AND is_del = 0', [$siteId])
+            : '';
     }
     // 可选改密
     $password = (string) param('password', '');
@@ -121,6 +174,7 @@ function api_sysuser_delete()
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
     if ((int) $id === 1) err('内置管理员不可删除');
+    assert_site_owner(q_one('SELECT site_id FROM sys_user WHERE id = ?', [$id]) ?: [], '账号不存在或无权操作');
     q_update('sys_user', ['is_del' => 1, 'login_token' => '', 'token_expire' => 0], 'id = ?', [$id]);
     ok(null);
 }
@@ -132,6 +186,7 @@ function api_sysuser_status()
     $status = (int) param('status', 1);
     if (!$id) err('缺少参数 id');
     if ((int) $id === 1) err('内置管理员不可停用');
+    assert_site_owner(q_one('SELECT site_id FROM sys_user WHERE id = ?', [$id]) ?: [], '账号不存在或无权操作');
     q_update('sys_user', [
         'status' => $status ? 1 : 0,
         'login_token' => '',
@@ -145,6 +200,7 @@ function api_sysuser_sign_qrcode()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
+    assert_site_owner(q_one('SELECT site_id FROM sys_user WHERE id = ?', [$id]) ?: [], '账号不存在或无权操作');
     $row = q_one('SELECT id, account, name, unit_name, sign, sign_token, sign_time FROM sys_user WHERE id = ? AND is_del = 0', [$id]);
     if (!$row) err('账号不存在');
 
@@ -156,14 +212,16 @@ function api_sysuser_sign_qrcode()
         'sign_pending'    => 1,
     ], 'id = ?', [$id]);
 
+    // SIGN_BASE_URL 已含 /inspection-api 路径，不能再拼 dir；自动拼接时才补脚本目录
     if (defined('SIGN_BASE_URL') && SIGN_BASE_URL) {
-        $host = rtrim(SIGN_BASE_URL, '/');
+        $base = rtrim(SIGN_BASE_URL, '/');
     } else {
         $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
         $host = $scheme . '://' . $_SERVER['HTTP_HOST'];
+        $dir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/');
+        $base = $host . $dir;
     }
-    $dir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/');
-    $url = $host . $dir . '/sign.php?t=' . $token;
+    $url = $base . '/sign.php?t=' . $token;
 
     ok([
         'url'      => $url,
@@ -179,6 +237,7 @@ function api_sysuser_sign_status()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
+    assert_site_owner(q_one('SELECT site_id FROM sys_user WHERE id = ?', [$id]) ?: [], '账号不存在或无权操作');
     $row = q_one('SELECT sign, sign_time, sign_pending FROM sys_user WHERE id = ? AND is_del = 0', [$id]);
     if (!$row) err('账号不存在');
     // 已有历史签名但本次扫码还在等签（sign_pending=1）时不算完成，避免重新签名被立即判成功

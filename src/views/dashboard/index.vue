@@ -22,8 +22,8 @@ const statList = computed(() => [
   { label: '总客户数', value: store.stats.customerTotal, icon: PeopleOutline, color: '#18a058' }
 ])
 
-/** 图表筛选：固定为当前站点（武汉翼华），不提供下拉切换 */
-const CURRENT_SITE = store.examUnits[0] || '武汉翼华技术设备有限公司'
+/** 图表筛选：使用当前账号所属站点，不提供下拉切换 */
+const CURRENT_SITE = computed(() => store.examUnits[0] || '全部站点')
 
 /* ---------- 校验统计图表（来自 workbench/chart 接口） ---------- */
 const statType = ref('year')
@@ -37,7 +37,7 @@ function fmtMonth(ts) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
 
-const companyName = ref('总计')
+const companyName = CURRENT_SITE
 
 function buildOption() {
   const cd = store.chartData
@@ -64,12 +64,11 @@ function buildOption() {
 }
 
 async function refreshChart() {
-  companyName.value = CURRENT_SITE
   try {
+    // 后端按登录账号的站点过滤，无需前端传站点名
     await store.fetchChart({
       start: fmtMonth(rangeStart.value),
-      end: fmtMonth(rangeEnd.value),
-      site: CURRENT_SITE
+      end: fmtMonth(rangeEnd.value)
     })
   } catch {
     /* 接口异常时保留旧数据 */
@@ -120,7 +119,8 @@ onMounted(() => {
   pieChart = echarts.init(pieRef.value)
   pieChart.setOption(pieOption.value)
   window.addEventListener('resize', handleResize)
-  // 工作台只加载本页需要的接口：统计卡片 + 两个排名 + 图表数据
+  // 工作台只加载本页需要的接口：当前站点 + 统计卡片 + 两个排名 + 图表数据
+  store.fetchSites().catch(() => {}).finally(() => chart && chart.setOption(buildOption()))
   store.fetchStats().catch(() => {})
   store.fetchRanks().catch(() => {})
   refreshChart()

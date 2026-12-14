@@ -19,7 +19,8 @@ function site_row($r)
 /** GET /system/site/list {name?, manager?, tel?, status?, page?, limit?} */
 function api_site_list()
 {
-    $where = ['s.is_del = 0'];
+    // 站点隔离：非超管只能看到自己所属站点
+    $where = ['s.is_del = 0' . site_scope_on('s.id')];
     $args = [];
     $name = trim((string) param('name', ''));
     $manager = trim((string) param('manager', ''));
@@ -63,6 +64,8 @@ function api_site_add()
         'address'   => (string) param('address', ''),
         'status'    => (int) param('status', 1) === 0 ? 0 : 1,
     ]);
+    // 角色按站点隔离：新站点自动初始化一套内置角色（管理员/录入人员/检验人员等）
+    site_seed_builtin_roles($id);
     ok(['id' => $id]);
 }
 
@@ -71,7 +74,7 @@ function api_site_update()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    if (!q_scalar('SELECT id FROM site WHERE id = ? AND is_del = 0', [$id])) err('站点不存在');
+    if (!q_scalar('SELECT id FROM site WHERE id = ? AND is_del = 0' . site_scope_on('id'), [$id])) err('站点不存在或无权操作', 403);
     $data = [];
     foreach (['parentId' => 'parent_id', 'name' => 'name', 'manager' => 'manager', 'tel' => 'tel', 'address' => 'address', 'status' => 'status'] as $camel => $snake) {
         $v = param($camel);
@@ -89,7 +92,7 @@ function api_site_status()
     $id = (int) param('id', 0);
     $status = (int) param('status', 1);
     if (!$id) err('缺少参数 id');
-    q_update('site', ['status' => $status === 0 ? 0 : 1], 'id = ?', [$id]);
+    q_update('site', ['status' => $status === 0 ? 0 : 1], 'id = ?' . site_scope_on('id'), [$id]);
     ok(null);
 }
 
@@ -98,6 +101,9 @@ function api_site_delete()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
+    if (!q_scalar('SELECT id FROM site WHERE id = ? AND is_del = 0' . site_scope_on('id'), [$id])) {
+        err('站点不存在或无权操作', 403);
+    }
     if (q_scalar('SELECT COUNT(*) FROM site WHERE parent_id = ? AND is_del = 0', [$id])) {
         err('该站点存在下级站点，请先删除下级站点');
     }

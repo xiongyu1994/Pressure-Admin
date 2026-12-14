@@ -10,6 +10,7 @@ api/uploads/tpl/*.bak*
 api/uploads/tpl/~$*
 dist_verify_echarts/
 dist_verify_full/
+dist-check-site/
 
 # 部署目录：只纳入部署脚本与配置模板（纯文本、无业务数据）
 # 忽略发布包、热修补丁、数据库快照、客户签名图片等产物/敏感数据
@@ -23,6 +24,9 @@ deploy/*
 !deploy/server.env.example
 !deploy/fonts/
 !deploy/fonts/*.conf
+# 宋体字体文件 18MB 且有授权限制，不入库；部署时需从 Windows 复制后随 deploy 目录上传
+deploy/fonts/*.ttc
+deploy/fonts/*.ttf
 !deploy/sync-db.env.example
 !deploy/sync-db.sh
 !deploy/WINDOWS部署清单.md

@@ -18,7 +18,7 @@ function api_valve_list()
 {
     [$page, $limit, $offset] = page_params();
 
-    $where = 'is_del = 0';
+    $where = 'is_del = 0' . site_scope('');
     $params = [];
 
     // 文本模糊：出厂编号 / 设备代码 / 安全阀型号 / 送检单位名称 / 唯一识别
@@ -75,6 +75,7 @@ function api_valve_add()
         if (empty($data['unique_code'])) {
             $data['unique_code'] = gen_unique_code();
         }
+        $data['site_id'] = current_site_id();
         $ids[] = q_insert('safety_valve', $data);
     }
     ok(['ids' => $ids, 'count' => count($ids)]);
@@ -86,13 +87,13 @@ function api_valve_delete()
     $ids = param('ids', []);
     if (is_array($ids) && count($ids)) {
         foreach ($ids as $id) {
-            q_update('safety_valve', ['is_del' => 1], 'id = ?', [(int) $id]);
+            q_update('safety_valve', ['is_del' => 1], 'id = ?' . site_scope(''), [(int) $id]);
         }
         ok(['count' => count($ids)]);
     }
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    q_update('safety_valve', ['is_del' => 1], 'id = ?', [$id]);
+    q_update('safety_valve', ['is_del' => 1], 'id = ?' . site_scope(''), [$id]);
     ok(null);
 }
 
@@ -158,6 +159,7 @@ function api_valve_import()
         if (empty($data['status'])) $data['status'] = '正常';
         if (empty($data['period_years'])) $data['period_years'] = 1;
         if (empty($data['unique_code'])) $data['unique_code'] = gen_unique_code();
+        $data['site_id'] = current_site_id();
         q_insert('safety_valve', $data);
         $inserted++;
     }
@@ -169,8 +171,8 @@ function api_valve_update()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    $row = q_one('SELECT id FROM safety_valve WHERE id = ? AND is_del = 0', [$id]);
-    if (!$row) err('安全阀记录不存在');
+    $row = q_one('SELECT id FROM safety_valve WHERE id = ? AND is_del = 0' . site_scope(''), [$id]);
+    if (!$row) err('安全阀记录不存在或无权访问', 403);
 
     global $VALVE_LIB_FIELDS;
     $data = [];

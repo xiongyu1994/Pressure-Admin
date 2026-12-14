@@ -48,7 +48,7 @@ const FEE_SELECT = 'c.*,
 /** GET /fee/list {code?, custName?, applicant?, createBy?, status?, fufei?, timeStart?, timeEnd?, page?, limit?} */
 function api_fee_list()
 {
-    $where = ['c.is_del = 0'];
+    $where = ['c.is_del = 0' . site_scope('c')];
     $args = [];
 
     $code = trim((string) param('code', ''));
@@ -93,10 +93,11 @@ function api_fee_list()
     // 阀门数量：所有委托单（送检列表全量）的阀门数量之和，不随查询条件变化
     // 订单数量：所有送检订单（全量委托单数），同样不随查询条件变化
     $valveTotal = (int) q_scalar(
-        'SELECT COUNT(*) FROM commission_valve cv JOIN commission c2 ON c2.id = cv.commission_id AND c2.is_del = 0',
+        'SELECT COUNT(*) FROM commission_valve cv JOIN commission c2 ON c2.id = cv.commission_id AND c2.is_del = 0'
+        . site_scope('c2'),
         []
     );
-    $orderTotal = (int) q_scalar('SELECT COUNT(*) FROM commission WHERE is_del = 0', []);
+    $orderTotal = (int) q_scalar('SELECT COUNT(*) FROM commission WHERE is_del = 0' . site_scope(''), []);
 
     ok([
         'list'  => $list,
@@ -119,7 +120,7 @@ function api_fee_detail()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    $row = q_one('SELECT ' . FEE_SELECT . ' FROM commission c WHERE c.id = ? AND c.is_del = 0', [$id]);
+    $row = q_one('SELECT ' . FEE_SELECT . ' FROM commission c WHERE c.id = ? AND c.is_del = 0' . site_scope('c'), [$id]);
     if (!$row) err('委托单不存在');
     $out = fee_row($row);
     // 阀门清单（含每台工单状态与型号参数）
@@ -139,7 +140,7 @@ function api_fee_save()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    if (!q_scalar('SELECT id FROM commission WHERE id = ? AND is_del = 0', [$id])) err('委托单不存在');
+    if (!q_scalar('SELECT id FROM commission WHERE id = ? AND is_del = 0' . site_scope(''), [$id])) err('委托单不存在或无权访问', 403);
 
     $data = [];
     $map = [
@@ -174,6 +175,6 @@ function api_fee_reset()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    q_update('commission', ['paid' => 0], 'id = ?', [$id]);
+    q_update('commission', ['paid' => 0], 'id = ?' . site_scope(''), [$id]);
     ok(null);
 }

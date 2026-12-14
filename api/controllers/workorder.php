@@ -19,9 +19,11 @@ function workorder_select_sql()
         r.leak_rate AS r_leak_rate,
         r.exec_standard AS r_exec_standard,
         r.curve_data1 AS r_curve_data1, r.curve_data2 AS r_curve_data2, r.curve_data3 AS r_curve_data3,
-        r.curve_duration1 AS r_curve_duration1, r.curve_duration2 AS r_curve_duration2, r.curve_duration3 AS r_curve_duration3
+        r.curve_duration1 AS r_curve_duration1, r.curve_duration2 AS r_curve_duration2, r.curve_duration3 AS r_curve_duration3,
+        s.name AS site_name
         FROM workorder w
-        LEFT JOIN workorder_result r ON r.workorder_id = w.id ';
+        LEFT JOIN workorder_result r ON r.workorder_id = w.id
+        LEFT JOIN site s ON s.id = w.site_id ';
 }
 
 /** GET /workorder/list?status=wait&code=&orderCode=&custName=&manuNo=&dateStart=&dateEnd=&page=&limit= */
@@ -30,8 +32,15 @@ function api_workorder_list()
     [$page, $limit, $offset] = page_params();
 
     $status = trim((string) param('status', ''));
-    $where = 'w.is_del = 0';
+    $where = 'w.is_del = 0' . site_scope('w');
     $params = [];
+
+    // 站点筛选：仅超级管理员可用（普通账号已被 site_scope 限制在本站点，传了也只会得到空结果）
+    $filterSiteId = (int) param('siteId', 0);
+    if ($filterSiteId && !user_site_ids()) {
+        $where .= ' AND w.site_id = ?';
+        $params[] = $filterSiteId;
+    }
 
     if ($status !== '' && $status !== 'all') {
         $where .= ' AND w.status = ?';
@@ -98,7 +107,7 @@ function api_workorder_detail()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    $row = q_one(workorder_select_sql() . 'WHERE w.id = ? AND w.is_del = 0', [$id]);
+    $row = q_one(workorder_select_sql() . 'WHERE w.id = ? AND w.is_del = 0' . site_scope('w'), [$id]);
     if (!$row) err('工单不存在');
     ok(workorder_row($row));
 }
@@ -108,7 +117,7 @@ function api_workorder_submit()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    $row = q_one('SELECT * FROM workorder WHERE id = ? AND is_del = 0', [$id]);
+    $row = q_one('SELECT * FROM workorder WHERE id = ? AND is_del = 0' . site_scope(''), [$id]);
     if (!$row) err('工单不存在');
     if ($row['status'] !== 'wait') err('仅待检验状态的工单可以提交');
     q_update('workorder', ['status' => 'inspection', 'update_time' => date('Y-m-d H:i:s')], 'id = ?', [$id]);
@@ -120,7 +129,7 @@ function api_workorder_update_code()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    $row = q_one('SELECT id FROM workorder WHERE id = ? AND is_del = 0', [$id]);
+    $row = q_one('SELECT id FROM workorder WHERE id = ? AND is_del = 0' . site_scope(''), [$id]);
     if (!$row) err('工单不存在');
 
     $data = [];
@@ -138,7 +147,7 @@ function api_workorder_resubmit()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    $row = q_one('SELECT * FROM workorder WHERE id = ? AND is_del = 0', [$id]);
+    $row = q_one('SELECT * FROM workorder WHERE id = ? AND is_del = 0' . site_scope(''), [$id]);
     if (!$row) err('工单不存在');
     if ($row['status'] !== 'rejected') err('仅校验退回的工单可以重新提交');
     q_update('workorder', ['status' => 'wait', 'reject_reason' => '', 'update_time' => date('Y-m-d H:i:s')], 'id = ?', [$id]);
@@ -150,7 +159,7 @@ function api_workorder_submit_result()
 {
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
-    $row = q_one('SELECT * FROM workorder WHERE id = ? AND is_del = 0', [$id]);
+    $row = q_one('SELECT * FROM workorder WHERE id = ? AND is_del = 0' . site_scope(''), [$id]);
     if (!$row) err('工单不存在');
     if ($row['status'] !== 'inspection') err('仅检验中的工单可以提交结果');
 
@@ -212,7 +221,7 @@ function api_workorder_print()
 
     $marks = implode(',', array_fill(0, count($ids), '?'));
     $count = q_exec(
-        "UPDATE workorder SET status='done', update_time=? WHERE id IN ($marks) AND status='print' AND is_del=0",
+        "UPDATE workorder SET status='done', update_time=? WHERE id IN ($marks) AND status='print' AND is_del=0" . site_scope(''),
         array_merge([date('Y-m-d H:i:s')], $ids)
     );
     ok(['updated' => (int) $count]);
@@ -265,7 +274,7 @@ function workorder_gate($from, $to)
         $params = array_merge([$to], $gateVal, [$now]);
         $params = array_merge($params, $ids, [$from]);
         $count = q_exec(
-            "UPDATE workorder SET status=?, reject_reason=''{$gateCol}, update_time=? WHERE id IN ($marks) AND status=? AND is_del=0",
+            "UPDATE workorder SET status=?, reject_reason=''{$gateCol}, update_time=? WHERE id IN ($marks) AND status=? AND is_del=0" . site_scope(''),
             $params
         );
         ok(['updated' => (int) $count]);
@@ -273,7 +282,7 @@ function workorder_gate($from, $to)
         if ($reason === '') err('请填写退回原因');
         $marks = implode(',', array_fill(0, count($ids), '?'));
         $count = q_exec(
-            "UPDATE workorder SET status='rejected', reject_reason=?, update_time=? WHERE id IN ($marks) AND status=? AND is_del=0",
+            "UPDATE workorder SET status='rejected', reject_reason=?, update_time=? WHERE id IN ($marks) AND status=? AND is_del=0" . site_scope(''),
             array_merge([$reason, date('Y-m-d H:i:s')], $ids, [$from])
         );
         ok(['updated' => (int) $count]);

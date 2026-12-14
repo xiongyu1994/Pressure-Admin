@@ -5,8 +5,20 @@ import { useMessage } from 'naive-ui'
 import { NButton, NSwitch, NSpace, NPopconfirm } from 'naive-ui'
 import request from '@/utils/request'
 import { hasPerm } from '@/utils/permission'
+import { useUserStore } from '@/store/user'
 
 const message = useMessage()
+const userStore = useUserStore()
+const isSuperAdmin = () => (userStore.permissions || []).includes('*')
+
+/* 站点选项（超管可筛选/指定，普通账号锁定本站点） */
+const siteOptions = ref([])
+async function loadSiteOptions() {
+  try {
+    const data = await request.get('/system/site/list', { page: 1, limit: 200 })
+    siteOptions.value = (data.list || []).map((s) => ({ label: s.name, value: s.id }))
+  } catch {}
+}
 
 /* ---------------- 接口类型 ---------------- */
 const PORT_OPTIONS = [
@@ -21,12 +33,13 @@ const list = ref([])
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
-const filter = reactive({ portType: null })
+const filter = reactive({ siteId: null, portType: null })
 
 async function load() {
   loading.value = true
   try {
     const params = { page: page.value, limit: pageSize.value }
+    if (filter.siteId) params.siteId = filter.siteId
     if (filter.portType) params.portType = filter.portType
     const data = await request.get('/system/feeRule/list', params)
     list.value = data.list || []
@@ -153,6 +166,7 @@ const columns = [
       })
     }
   },
+  { title: '站点', key: 'siteName', width: 180, ellipsis: { tooltip: true } },
   { title: '接口类型', key: 'portType', width: 110, ellipsis: { tooltip: true } },
   { title: '规则', key: 'rule', minWidth: 340, ellipsis: { tooltip: true }, render: ruleText },
   { title: '费用计算公式', key: 'formula', width: 150, ellipsis: { tooltip: true } },
@@ -187,6 +201,7 @@ const showModal = ref(false)
 const saving = ref(false)
 const editingId = ref(null)
 const form = reactive({
+  siteId: null,
   portType: '未知',
   pressMin: null,
   pressMax: null,
@@ -202,6 +217,7 @@ const form = reactive({
 function openAdd() {
   editingId.value = null
   Object.assign(form, {
+    siteId: isSuperAdmin() ? null : userStore.siteId,
     portType: '未知',
     pressMin: null,
     pressMax: null,
@@ -219,6 +235,7 @@ function openAdd() {
 function openEdit(row) {
   editingId.value = row.id
   Object.assign(form, {
+    siteId: row.siteId,
     portType: row.portType,
     pressMin: row.pressMin,
     pressMax: row.pressMax,
@@ -236,6 +253,10 @@ function openEdit(row) {
 const FORMULA_RE = /^\s*(\d+(\.\d+)?|DN\*\d+(\.\d+)?)\s*$/i
 
 async function save() {
+  if (!form.siteId) {
+    message.warning('请选择站点')
+    return
+  }
   if (!form.formula || !FORMULA_RE.test(form.formula)) {
     message.warning('费用计算公式支持数字或 DN*N 系数格式')
     return
@@ -247,6 +268,7 @@ async function save() {
   saving.value = true
   try {
     const payload = {
+      siteId: form.siteId,
       portType: form.portType,
       pressMin: form.pressMin,
       pressMax: form.pressMax,
@@ -274,7 +296,10 @@ async function save() {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  loadSiteOptions()
+  load()
+})
 </script>
 
 <template>
@@ -316,6 +341,19 @@ onMounted(load)
     <!-- 列表 -->
     <div class="page-card">
       <div class="toolbar">
+        <n-space :size="8" align="center">
+          <span class="site-filter-label">站点</span>
+          <n-select
+            v-model:value="filter.siteId"
+            placeholder="全部站点"
+            clearable
+            size="small"
+            style="width: 200px"
+            :options="siteOptions"
+            :disabled="!isSuperAdmin()"
+            @update:value="() => { page = 1; load() }"
+          />
+        </n-space>
         <n-button type="primary" size="small" v-perm="'system:feeRule:add'" @click="openAdd">新增</n-button>
       </div>
 
@@ -345,6 +383,15 @@ onMounted(load)
     <!-- 新增 / 编辑 -->
     <n-modal v-model:show="showModal" preset="card" :title="editingId ? '编辑' : '新增'" style="width: 640px">
       <n-form label-placement="left" label-width="110" size="small">
+        <n-form-item label="站点" required>
+          <n-select
+            v-model:value="form.siteId"
+            placeholder="请选择"
+            :options="siteOptions"
+            :disabled="!isSuperAdmin()"
+          />
+          <span v-if="!isSuperAdmin()" class="site-hint">仅可在本站点下新增规则</span>
+        </n-form-item>
         <n-form-item label="接口类型" required>
           <n-select v-model:value="form.portType" :options="PORT_OPTIONS" />
         </n-form-item>
@@ -463,5 +510,16 @@ onMounted(load)
   font-size: 12px;
   text-align: center;
   margin-top: 6px;
+}
+
+.site-filter-label {
+  color: #666;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.site-hint {
+  color: #999;
+  font-size: 12px;
 }
 </style>

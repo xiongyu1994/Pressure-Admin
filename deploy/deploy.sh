@@ -78,11 +78,26 @@ ${PKG} install -y nginx php php-cli php-fpm php-json php-mysqlnd php-xml php-zip
 for FONT_PKG in wqy-microhei-fonts wqy-zenhei-fonts google-noto-sans-cjk-fonts google-noto-serif-cjk-fonts fonts-noto-cjk; do
   ${PKG} install -y "${FONT_PKG}" >/dev/null 2>&1 || true
 done
+# 真宋体：校验报告模板用宋体/SimSun，装上后 PDF 字形与 Windows/WPS 一致，避免签名重叠、版式偏移
+# simsun.ttc 从 Windows C:\Windows\Fonts\simsun.ttc 复制而来，随 deploy 目录一起上传
+FONT_DIR="/usr/share/fonts/inspection"
+if [[ -f "${SCRIPT_DIR}/fonts/simsun.ttc" ]]; then
+  mkdir -p "${FONT_DIR}"
+  cp -f "${SCRIPT_DIR}/fonts/simsun.ttc" "${FONT_DIR}/simsun.ttc"
+  chmod 644 "${FONT_DIR}/simsun.ttc"
+  echo "      已安装真宋体 simsun.ttc -> ${FONT_DIR}"
+else
+  echo "      警告：未找到 fonts/simsun.ttc，PDF 将回退到思源宋体（可能与本地版式有差异）"
+fi
 if [[ -f "${SCRIPT_DIR}/fonts/99-inspection-simsun.conf" ]]; then
   mkdir -p /etc/fonts/conf.d
   cp -f "${SCRIPT_DIR}/fonts/99-inspection-simsun.conf" /etc/fonts/conf.d/99-inspection-simsun.conf
 fi
 command -v fc-cache >/dev/null 2>&1 && fc-cache -fv >/dev/null 2>&1 || true
+# 验证宋体是否真正可用（真宋体应为 SimSun，回退则为 Noto Serif CJK SC）
+if command -v fc-match >/dev/null 2>&1; then
+  echo "      fc-match 宋体 => $(fc-match -f '%{family}' 宋体)"
+fi
 
 echo "[2/8] 启动服务"
 DB_SERVICE="mariadb"

@@ -21,6 +21,7 @@ header('Access-Control-Allow-Headers: Content-Type, Authorization, Token');
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
 require __DIR__ . '/config.php';
 require __DIR__ . '/lib/db.php';
+require_once __DIR__ . '/lib/link_token.php';
 require __DIR__ . '/lib/phpqrcode.php';
 require_once __DIR__ . '/lib/docx_tpl.php';   // docx 模板填充共用工具（校验记录 record.php 也用）
 require_once __DIR__ . '/lib/office_to_pdf.php'; // Linux 云端 LibreOffice 转换；Windows 仍走原 worker
@@ -90,13 +91,40 @@ function report_base_url()
     return 'http://' . $ip . $base;
 }
 
-/** 按检验编号查工单（取最新一条） */
+/**
+ * 按检验编号 + 站点令牌查工单（站点独立编号后 code 会跨站点重复）。
+ * 携带合法 st：按「工单 id + 站点 id」精确定位，杜绝串站点。
+ * 未携带 st：历史二维码/老链接兼容，仅当该 code 全库唯一时放行；
+ *            一旦存在多条（跨站点撞号）立即拒绝，防止猜编号读到别家报告。
+ */
 function find_workorder($code)
 {
-    return q_one(
-        'SELECT * FROM workorder WHERE order_code = ? AND is_del = 0 ORDER BY id DESC LIMIT 1',
-        [$code]
-    );
+    $st = trim((string) ($_GET['st'] ?? ''));
+    if ($st !== '') {
+        $t = link_token_one_id($st, 'wo');
+        if (!$t) html_error('访问令牌无效，请从系统内重新打开报告链接');
+        $wo = q_one(
+            'SELECT * FROM workorder WHERE id = ? AND site_id = ? AND order_code = ? AND is_del = 0 LIMIT 1',
+            [$t['id'], $t['site_id'], $code]
+        );
+        if (!$wo) html_error('报告不存在或已被删除');
+        return $wo;
+    }
+    // 无令牌：仅当全库唯一命中才放行（兼容历史二维码），多条则拒绝
+    $rows = q_all('SELECT * FROM workorder WHERE order_code = ? AND is_del = 0', [$code]);
+    if (count($rows) === 1) return $rows[0];
+    if (count($rows) > 1) html_error('该校验编号存在多条记录，请从系统内打开带令牌的报告链接');
+    return null;
+}
+
+/** 报告链接：带上按工单 id + 站点签发的令牌（二维码/iframe/docx 二维码统一走这里） */
+function report_link($wo, $extra = '')
+{
+    $url = report_base_url() . '/report.php?code=' . urlencode($wo['order_code']);
+    if ((int) ($wo['site_id'] ?? 0) > 0) {
+        $url .= '&st=' . urlencode(link_token_make('wo', (string) $wo['id'], (int) $wo['site_id']));
+    }
+    return $url . $extra;
 }
 
 /* ============================ 模板填充 ============================ */
@@ -191,7 +219,7 @@ function build_report_docx($wo, $res)
     $tpl = TPL_REPORT;
     if (!is_file($tpl)) { gen_log('模板不存在: ' . $tpl); return ''; }
 
-    $url = report_base_url() . '/report.php?code=' . urlencode($wo['order_code']);
+    $url = report_link($wo);
     $fields = build_field_map($wo, $res, $url);
 
     $tmpDir = __DIR__ . '/uploads/report';
@@ -394,6 +422,11 @@ function report_build_time()
 {
     $t = @filemtime(__FILE__) ?: 0;
     $tpl = @filemtime(TPL_REPORT) ?: 0;
+    // 字体映射/真宋体变更后，旧 PDF 是旧字体渲染的（签名会重叠），必须视为过期重建。
+    $fontConf = '/etc/fonts/conf.d/99-inspection-simsun.conf';
+    if (is_file($fontConf)) $t = max($t, @filemtime($fontConf) ?: 0);
+    $fontFile = '/usr/share/fonts/inspection/simsun.ttc';
+    if (is_file($fontFile)) $t = max($t, @filemtime($fontFile) ?: 0);
     return max($t, $tpl);
 }
 
@@ -402,17 +435,20 @@ function report_build_time()
  * 月份取校验时间（缺失回退结果提交时间）；报告生成后永久留存、系统不做任何自动删除，
  * 磁盘按 ~0.23MB/份 估算，两年 10 万份约 23GB，按月目录便于整月归档/备份。
  */
-function report_pdf_path($code, $insTime)
+function report_pdf_path($code, $insTime, $siteId = 0)
 {
     $m = $insTime ? date('Ym', strtotime($insTime)) : date('Ym');
-    return __DIR__ . '/uploads/report/' . $m . '/' . $code . '.pdf';
+    // 站点独立编号后同一 code 可能属于不同站点，缓存按站点分层，避免互相覆盖
+    $sub = $siteId > 0 ? 's' . (int) $siteId . '/' : '';
+    return __DIR__ . '/uploads/report/' . $sub . $m . '/' . $code . '.pdf';
 }
 
-/** 报告 docx 缓存路径（B 端「下载」用）：uploads/report/{YYYYMM}/{编号}.docx */
-function report_docx_path($code, $insTime)
+/** 报告 docx 缓存路径（B 端「下载」用）：uploads/report/{site}/{YYYYMM}/{编号}.docx */
+function report_docx_path($code, $insTime, $siteId = 0)
 {
     $m = $insTime ? date('Ym', strtotime($insTime)) : date('Ym');
-    return __DIR__ . '/uploads/report/' . $m . '/' . $code . '.docx';
+    $sub = $siteId > 0 ? 's' . (int) $siteId . '/' : '';
+    return __DIR__ . '/uploads/report/' . $sub . $m . '/' . $code . '.docx';
 }
 
 /**
@@ -421,9 +457,14 @@ function report_docx_path($code, $insTime)
  * （如手动迁移/补抓导致文件不在校验月目录下也能找到）。
  * 返回绝对路径；未找到返回 ''。
  */
-function find_cached_pdf($code, $insTime)
+function find_cached_pdf($code, $insTime, $siteId = 0)
 {
     $base = __DIR__ . '/uploads/report';
+    // 优先本站点分层缓存 s{siteId}/{YYYYMM}/，历史 code 唯一时再回退旧路径
+    if ($siteId > 0) {
+        $p = report_pdf_path($code, $insTime, $siteId);
+        if (is_file($p)) return $p;
+    }
     if ($insTime) {
         $p = $base . '/' . date('Ym', strtotime($insTime)) . '/' . $code . '.pdf';
         if (is_file($p)) return $p;
@@ -440,14 +481,15 @@ function find_cached_pdf($code, $insTime)
 $code = isset($_GET['code']) ? trim($_GET['code']) : '';
 if ($code === '') html_error('缺少报告编号参数 code');
 
-if (!empty($_GET['qr'])) {
-    header('Content-Type: image/png');
-    QRcode::png(report_base_url() . '/report.php?code=' . urlencode($code), false, QR_ECLEVEL_M, 7, 2);
-    exit;
-}
-
 $wo = find_workorder($code);
 if (!$wo) html_error('未找到校验编号「' . htmlspecialchars($code) . '」对应的校验单');
+
+// 报告链接二维码（带站点令牌）：C 端/打标数据用；必须在本站点工单定位之后生成
+if (!empty($_GET['qr'])) {
+    header('Content-Type: image/png');
+    QRcode::png(report_link($wo), false, QR_ECLEVEL_M, 7, 2);
+    exit;
+}
 $res = q_one('SELECT * FROM workorder_result WHERE workorder_id = ?', [$wo['id']]);
 if (!$res) html_error('校验编号「' . htmlspecialchars($code) . '」尚未提交校验结果');
 
@@ -455,7 +497,7 @@ $insTime = $wo['inspector_time'] ?: ($res['create_time'] ?? '');
 
 /* ---------------- 下载 docx：report.php?code=xxx&fmt=docx ---------------- */
 if (isset($_GET['fmt']) && $_GET['fmt'] === 'docx') {
-    $docxPath = report_docx_path($code, $insTime);
+    $docxPath = report_docx_path($code, $insTime, (int) ($wo['site_id'] ?? 0));
     @mkdir(dirname($docxPath), 0777, true);
     $latestData = max(strtotime($wo['update_time'] ?: '0'), strtotime($res['create_time'] ?: '0'), report_build_time());
 
@@ -484,7 +526,8 @@ if (isset($_GET['fmt']) && $_GET['fmt'] === 'docx') {
     exit;
 }
 
-$pdfPath = report_pdf_path($code, $insTime);
+$siteId = (int) ($wo['site_id'] ?? 0);
+$pdfPath = report_pdf_path($code, $insTime, $siteId);
 @mkdir(dirname($pdfPath), 0777, true);
 
 /* ---------------- 在线预览分流 ----------------
@@ -492,13 +535,17 @@ $pdfPath = report_pdf_path($code, $insTime);
  * 移动端扫码 / fmt=pdf：直接输出 PDF（部分安卓浏览器不支持 iframe 内嵌 PDF，保持原体验）。 */
 if ((!isset($_GET['fmt']) || $_GET['fmt'] !== 'pdf')
     && !preg_match('/Mobile|Android|iPhone|iPad/i', $_SERVER['HTTP_USER_AGENT'] ?? '')) {
-    output_pdf_frame('report.php?code=' . urlencode($code) . '&fmt=pdf');
+    $frameUrl = 'report.php?code=' . urlencode($code);
+    $stReq = trim((string) ($_GET['st'] ?? ''));
+    if ($stReq !== '') $frameUrl .= '&st=' . urlencode($stReq);
+    $frameUrl .= '&fmt=pdf';
+    output_pdf_frame($frameUrl);
     exit;
 }
 
 // 缓存：已有 PDF 且比数据新（存盘未更新过）直接读缓存；否则重新生成到校验年月目录
 $latest = max(strtotime($wo['update_time'] ?: '0'), strtotime($res['create_time'] ?: '0'), report_build_time());
-$cached = find_cached_pdf($code, $insTime);
+$cached = find_cached_pdf($code, $insTime, $siteId);
 if ($cached !== '' && filemtime($cached) >= $latest) {
     $pdfPath = $cached;
 } else {

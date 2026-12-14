@@ -53,6 +53,7 @@ try {
         // 工作台
         'workbench/stats'     => ['GET',  true,  'api_workbench_stats',   'dashboard'],
         'workbench/chart'     => ['GET',  true,  'api_workbench_chart',   'dashboard'],
+        'workbench/sites'     => ['GET',  true,  'api_workbench_sites',   'dashboard'],
         'workbench/rank/inspector' => ['GET', true, 'api_rank_inspector', 'dashboard'],
         'workbench/rank/unit'      => ['GET', true, 'api_rank_unit',      'dashboard'],
         // 使用单位 / 客户管理

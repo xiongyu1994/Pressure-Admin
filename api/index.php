@@ -23,6 +23,8 @@ ini_set('display_errors', DEBUG ? '1' : '0');
 require_once __DIR__ . '/lib/db.php';
 require_once __DIR__ . '/lib/resp.php';
 require_once __DIR__ . '/lib/auth.php';
+require_once __DIR__ . '/lib/site.php';
+require_once __DIR__ . '/lib/link_token.php';
 require_once __DIR__ . '/lib/mapper.php';
 require_once __DIR__ . '/lib/login_nonce.php';
 
@@ -59,6 +61,7 @@ try {
         // 工作台
         'workbench/stats'     => ['GET',  true,  'api_workbench_stats',   'dashboard'],
         'workbench/chart'     => ['GET',  true,  'api_workbench_chart',   'dashboard'],
+        'workbench/sites'     => ['GET',  true,  'api_workbench_sites',   'dashboard'],
         'workbench/rank/inspector' => ['GET', true, 'api_rank_inspector', 'dashboard'],
         'workbench/rank/unit'      => ['GET', true, 'api_rank_unit',      'dashboard'],
         // 使用单位 / 客户管理

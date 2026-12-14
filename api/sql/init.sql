@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS `sys_user` (
   `name` VARCHAR(50) NOT NULL COMMENT '姓名',
   `phone` VARCHAR(20) DEFAULT '' COMMENT '手机号',
   `unit_name` VARCHAR(150) DEFAULT '' COMMENT '单位名称',
-  `site` VARCHAR(255) DEFAULT '' COMMENT '站点(逗号分隔)',
+  `site` VARCHAR(255) DEFAULT '' COMMENT '站点名称(逗号分隔，展示用)',
+  `site_id` INT NOT NULL DEFAULT 0 COMMENT '所属站点id，0=不限制(超管)',
   `identity` VARCHAR(20) DEFAULT '检验人员' COMMENT '身份：管理员/录入人员/检验人员/审核员/打印人员/录入审核',
   `permissions` TEXT COMMENT '权限标识，逗号分隔，*为全部权限（role_id 为 0 时生效）',
   `role_id` INT NOT NULL DEFAULT 0 COMMENT '关联角色，0=使用自身 permissions',
@@ -41,6 +42,7 @@ CREATE TABLE IF NOT EXISTS `c_user` (
   `account` VARCHAR(30) NOT NULL UNIQUE COMMENT '登录账号',
   `password` CHAR(32) NOT NULL COMMENT '密码 md5',
   `name` VARCHAR(50) DEFAULT '' COMMENT '姓名（作为工单校验员）',
+  `site_id` INT NOT NULL DEFAULT 0 COMMENT '归属站点id',
   `phone` VARCHAR(20) DEFAULT '' COMMENT '手机号',
   `device_sn` VARCHAR(50) DEFAULT '' COMMENT '绑定校验设备编号',
   `status` TINYINT DEFAULT 1 COMMENT '1启用 0停用',
@@ -57,6 +59,7 @@ CREATE TABLE IF NOT EXISTS `c_user` (
 -- 使用单位表
 CREATE TABLE IF NOT EXISTS `unit` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `site_id` INT NOT NULL DEFAULT 0 COMMENT '归属站点id',
   `user_name` VARCHAR(50) DEFAULT '' COMMENT '姓名',
   `mobile` VARCHAR(20) DEFAULT '' COMMENT '手机号',
   `name` VARCHAR(150) NOT NULL COMMENT '单位名称',
@@ -78,6 +81,7 @@ CREATE TABLE IF NOT EXISTS `unit` (
 -- 安全阀库
 CREATE TABLE IF NOT EXISTS `safety_valve` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `site_id` INT NOT NULL DEFAULT 0 COMMENT '归属站点id',
   `equip_type` VARCHAR(30) DEFAULT '安全阀' COMMENT '设备类型',
   `protected_equip_type` VARCHAR(30) DEFAULT '' COMMENT '被保护设备种类',
   `working_media` VARCHAR(30) DEFAULT '' COMMENT '工作介质',
@@ -121,6 +125,7 @@ CREATE TABLE IF NOT EXISTS `safety_valve` (
 CREATE TABLE IF NOT EXISTS `commission` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,
   `code` VARCHAR(30) NOT NULL DEFAULT '' COMMENT '委托单号',
+  `site_id` INT NOT NULL DEFAULT 0 COMMENT '归属站点id',
   `cust_id` INT DEFAULT NULL COMMENT '使用单位ID',
   `cust_name` VARCHAR(150) COMMENT '使用单位名称',
   `address` VARCHAR(255) DEFAULT '' COMMENT '使用单位地址',
@@ -159,8 +164,8 @@ CREATE TABLE IF NOT EXISTS `commission` (
   `create_by` VARCHAR(50) DEFAULT '' COMMENT '创建人',
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP,
   `is_del` TINYINT DEFAULT 0,
-  UNIQUE KEY `uk_code` (`code`),
-  UNIQUE KEY `uk_serial_no` (`serial_no`),
+  UNIQUE KEY `uk_code` (`site_id`, `code`),
+  UNIQUE KEY `uk_serial_no` (`site_id`, `serial_no`),
   KEY `idx_status` (`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='委托单';
 
@@ -205,6 +210,7 @@ CREATE TABLE IF NOT EXISTS `commission_valve` (
 CREATE TABLE IF NOT EXISTS `workorder` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,
   `commission_id` INT NOT NULL COMMENT '所属委托单',
+  `site_id` INT NOT NULL DEFAULT 0 COMMENT '归属站点id',
   `valve_id` INT NOT NULL DEFAULT 0 COMMENT '对应委托单安全阀清单ID（0=历史数据，按出厂编号回查）',
   `code` VARCHAR(30) DEFAULT '' COMMENT '委托单号',
   `order_code` VARCHAR(30) NOT NULL DEFAULT '' COMMENT '检验编号',
@@ -372,7 +378,7 @@ INSERT INTO `workorder_result`
 -- 角色权限 / 菜单访问设置
 -- =============================================================
 
--- 角色表
+-- 角色表（角色按站点隔离：每个站点各自一套角色）
 CREATE TABLE IF NOT EXISTS `sys_role` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,
   `name` VARCHAR(50) NOT NULL DEFAULT '' COMMENT '角色标识',
@@ -380,6 +386,7 @@ CREATE TABLE IF NOT EXISTS `sys_role` (
   `remark` VARCHAR(255) DEFAULT '' COMMENT '备注',
   `permissions` TEXT COMMENT '权限标识，逗号分隔，*为全部权限',
   `built_in` TINYINT NOT NULL DEFAULT 0 COMMENT '1内置角色不可删除',
+  `site_id` INT NOT NULL DEFAULT 0 COMMENT '所属站点id',
   `is_del` TINYINT NOT NULL DEFAULT 0,
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色';
@@ -399,24 +406,9 @@ CREATE TABLE IF NOT EXISTS `sys_menu` (
   `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='菜单访问配置';
 
--- 角色种子数据（与系统账号身份对应）：管理员/录入人员/检验人员/审核员/打印人员/录入审核
+-- 角色种子数据（按站点隔离）：在下方站点种子写入后，为每个站点初始化一套角色
+-- （见「角色种子数据」段：管理员/录入人员/检验人员/审核员/打印人员/录入审核）
 -- permissions 同时包含「菜单权限」与「按钮权限」（模块:页面:按钮），支持 xxx:* 前缀通配
-INSERT INTO `sys_role` (`name`,`label`,`remark`,`permissions`,`built_in`) VALUES
-('admin', '管理员', '拥有系统全部权限', '*', 1),
-('input', '录入人员', '送检信息录入与签名相关权限',
- 'dashboard,commission,commission:add,commission:add:submit,commission:add:valve,commission:list,commission:list:view,commission:list:add,commission:list:edit,commission:list:sign,commission:list:precheck', 0),
-('inspector', '检验人员', '业务操作权限（可检验/打印，无审核、删除与系统写权限）',
- 'dashboard,commission,commission:add,commission:add:submit,commission:add:valve,commission:list,commission:list:view,commission:list:print,commission:list:pending,workorder,workorder:view,workorder:reject,workorder:reject:resubmit,workorder:wait,workorder:wait:submit,workorder:inspection,workorder:inspection:result,workorder:audit,workorder:audit:pass,workorder:audit:reject,workorder:approval,workorder:approval:pass,workorder:approval:reject,workorder:print,workorder:print:print,workorder:print:export,workorder:all,workorder:all:print,workorder:all:export,system,system:user', 0),
-('auditor', '审核员', '委托单审核相关权限',
- 'dashboard,commission,commission:list,commission:list:view,commission:list:approve,commission:list:reject,workorder,workorder:all', 0),
-('printer', '打印人员', '标签与报告打印相关权限',
- 'dashboard,workorder,workorder:print,workorder:print:print,workorder:print:export,workorder:all,workorder:all:print,workorder:all:export', 0),
-('input_audit', '录入审核', '录入与审核权限合集',
- 'dashboard,commission,commission:add,commission:add:submit,commission:add:valve,commission:list,commission:list:view,commission:list:add,commission:list:edit,commission:list:approve,commission:list:reject,workorder,workorder:wait,workorder:inspection', 0);
-
--- 账号关联角色：admin -> 管理员(1)，whyh_006 -> 检验人员(2)
-UPDATE `sys_user` SET `role_id` = 1 WHERE `account` = 'admin';
-UPDATE `sys_user` SET `role_id` = 2 WHERE `account` = 'whyh_006';
 
 -- 站点表（站点管理）
 CREATE TABLE IF NOT EXISTS `site` (
@@ -433,6 +425,37 @@ CREATE TABLE IF NOT EXISTS `site` (
 
 INSERT INTO `site` (`parent_id`,`name`,`manager`,`tel`,`address`,`status`) VALUES
 (0, '武汉翼华技术有限公司', '周志钢', '13697323638', '湖北省武汉市青山区冶金大道中国一冶高新技术产业户', 1);
+
+-- 角色种子数据：为每个站点初始化一套与系统账号身份对应的角色（按站点隔离）
+INSERT INTO `sys_role` (`name`,`label`,`remark`,`permissions`,`built_in`,`site_id`)
+SELECT r.name, r.label, r.remark, r.permissions, r.built_in, s.id
+FROM `site` s
+JOIN (
+  SELECT 'admin' AS name, '管理员' AS label, '拥有系统全部权限' AS remark, '*' AS permissions, 1 AS built_in
+  UNION ALL SELECT 'input', '录入人员', '送检信息录入与签名相关权限',
+   'dashboard,commission,commission:add,commission:add:submit,commission:add:valve,commission:list,commission:list:view,commission:list:add,commission:list:edit,commission:list:sign,commission:list:precheck', 0
+  UNION ALL SELECT 'inspector', '检验人员', '业务操作权限（可检验/打印，无审核、删除与系统写权限）',
+   'dashboard,commission,commission:add,commission:add:submit,commission:add:valve,commission:list,commission:list:view,commission:list:print,commission:list:pending,workorder,workorder:view,workorder:reject,workorder:reject:resubmit,workorder:wait,workorder:wait:submit,workorder:inspection,workorder:inspection:result,workorder:audit,workorder:audit:pass,workorder:audit:reject,workorder:approval,workorder:approval:pass,workorder:approval:reject,workorder:print,workorder:print:print,workorder:print:export,workorder:all,workorder:all:print,workorder:all:export,system,system:user', 0
+  UNION ALL SELECT 'auditor', '审核员', '委托单审核相关权限',
+   'dashboard,commission,commission:list,commission:list:view,commission:list:approve,commission:list:reject,workorder,workorder:all', 0
+  UNION ALL SELECT 'printer', '打印人员', '标签与报告打印相关权限',
+   'dashboard,workorder,workorder:print,workorder:print:print,workorder:print:export,workorder:all,workorder:all:print,workorder:all:export', 0
+  UNION ALL SELECT 'input_audit', '录入审核', '录入与审核权限合集',
+   'dashboard,commission,commission:add,commission:add:submit,commission:add:valve,commission:list,commission:list:view,commission:list:add,commission:list:edit,commission:list:approve,commission:list:reject,workorder,workorder:wait,workorder:inspection', 0
+) r ON s.is_del = 0
+WHERE NOT EXISTS (
+  SELECT 1 FROM `sys_role` x WHERE x.label = r.label AND x.site_id = s.id AND x.is_del = 0
+);
+
+-- 账号关联角色：按账号所属站点匹配同名角色（admin -> 管理员，whyh_006 -> 检验人员）
+UPDATE `sys_user` u
+JOIN `sys_role` r ON r.label = '管理员' AND r.site_id = u.site_id AND r.is_del = 0
+SET u.role_id = r.id
+WHERE u.account = 'admin' AND u.site_id > 0;
+UPDATE `sys_user` u
+JOIN `sys_role` r ON r.label = '检验人员' AND r.site_id = u.site_id AND r.is_del = 0
+SET u.role_id = r.id
+WHERE u.account = 'whyh_006' AND u.site_id > 0;
 
 -- 模版表（模版管理）
 CREATE TABLE IF NOT EXISTS `tpl` (
@@ -456,6 +479,7 @@ INSERT INTO `tpl` (`site_id`,`type`,`name`,`file_name`,`file_path`,`status`) VAL
 -- 收费标准表（收费标准管理）
 CREATE TABLE IF NOT EXISTS `fee_rule` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `site_id` INT NOT NULL DEFAULT 1 COMMENT '所属站点id',
   `port_type` VARCHAR(10) NOT NULL DEFAULT '未知' COMMENT '接口类型：未知/丝口/法兰',
   `press_min` DECIMAL(10,3) NOT NULL DEFAULT 0 COMMENT '公称压力下限(MPa, ≥)',
   `press_max` DECIMAL(10,3) NOT NULL DEFAULT 0 COMMENT '公称压力上限(MPa, <)',
@@ -467,7 +491,8 @@ CREATE TABLE IF NOT EXISTS `fee_rule` (
   `file_no` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '收费文件编号',
   `status` TINYINT NOT NULL DEFAULT 1 COMMENT '1启用 0停用',
   `is_del` TINYINT NOT NULL DEFAULT 0,
-  `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP
+  `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP,
+  KEY `idx_site` (`site_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='收费标准';
 
 -- 菜单种子数据（与前端动态路由树一致）

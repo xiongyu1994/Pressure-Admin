@@ -148,13 +148,13 @@ const columns = [
   { title: '账号', key: 'account', width: 120, ellipsis: { tooltip: true } },
   { title: '手机号', key: 'phone', width: 120, ellipsis: { tooltip: true } },
   { title: '单位名称', key: 'unitName', minWidth: 180, ellipsis: { tooltip: true } },
-  { title: '站点', key: 'site', width: 170, ellipsis: { tooltip: true }, render: (r) => r.site || '/' },
+  { title: '站点', key: 'site', width: 170,resizable: true, ellipsis: { tooltip: true }, render: (r) => r.site || '/' },
   {
     title: '身份',
     key: 'identity',
     width: 100,
     render(row) {
-      const typeMap = { 管理员: 'error', 录入人员: 'info', 检验人员: 'success', 审核员: 'warning', 打印人员: 'default', 录入审核: 'primary' }
+      const typeMap = { 超级管理员: 'error', 管理员: 'error', 录入人员: 'info', 检验人员: 'success', 审核员: 'warning', 打印人员: 'default', 录入审核: 'primary' }
       return h(
         NTag,
         { size: 'small', bordered: false, type: typeMap[row.identity] || 'default' },
@@ -194,18 +194,23 @@ async function toggleStatus(row, v) {
 const showModal = ref(false)
 const saving = ref(false)
 const editingId = ref(null)
+/** 是否「新增」入口打开（与 editingId 区分：新增时点上传签名会先自动保存拿到 id，但界面仍按新增展示） */
+const isNew = ref(false)
 
 /** 身份选项（对齐参考系统） */
-const IDENTITIES = ['管理员', '录入人员', '检验人员', '审核员', '打印人员', '录入审核']
-/** 站点选项：从站点管理读取开启状态的站点，读取失败回退默认 */
-const SITES_DEFAULT = ['武汉翼华技术有限公司']
-const siteOptions = ref([...SITES_DEFAULT])
+const IDENTITIES = ['超级管理员', '管理员', '录入人员', '检验人员', '审核员', '打印人员', '录入审核']
+/** 超级管理员不绑定站点，可查看所有站点数据 */
+const isSuperAdmin = computed(() => form.identity === '超级管理员')
+/** 站点选项：从站点管理读取开启状态的站点（接口已按当前账号站点过滤），值为站点 id */
+const siteOptions = ref([])
 
 async function loadSites() {
   try {
     const data = await request.get('/system/site/list', { page: 1, limit: 200, status: 1 })
-    const names = (data.list || []).map((s) => s.name).filter(Boolean)
-    if (names.length) siteOptions.value = names
+    const opts = (data.list || [])
+      .filter((s) => s && s.id)
+      .map((s) => ({ label: s.name, value: s.id }))
+    if (opts.length) siteOptions.value = opts
   } catch {}
 }
 
@@ -218,13 +223,14 @@ const form = reactive({
   name: '',
   phone: '',
   unitName: '',
-  site: [],
+  siteId: null,
   identity: '检验人员',
   sign: '',
   status: false
 })
 
 function openModal(row) {
+  isNew.value = !row
   if (row) {
     editingId.value = row.id
     Object.assign(form, {
@@ -234,36 +240,41 @@ function openModal(row) {
       name: row.name,
       phone: row.phone,
       unitName: row.unitName,
-      site: row.site ? String(row.site).split(',').filter(Boolean) : [],
+      siteId: row.siteId || null,
       identity: row.identity,
       sign: row.signImg || '',
       status: !!row.status
     })
   } else {
     editingId.value = null
-    Object.assign(form, { account: '', password: '', password2: '', name: '', phone: '', unitName: '', site: [], identity: '检验人员', sign: '', status: false })
+    Object.assign(form, { account: '', password: '', password2: '', name: '', phone: '', unitName: '', siteId: null, identity: '检验人员', sign: '', status: false })
   }
   showModal.value = true
 }
 
-async function save() {
+/**
+ * 提交表单（新增或更新）。成功返回 'add' / 'update'，失败返回 false。
+ * 新增成功会写入 editingId，供后续「上传签名」等需要账号 id 的操作使用。
+ */
+async function persist() {
   if (!form.account || !form.name) {
     message.warning('请填写账号和姓名')
-    return
+    return false
   }
   if (!form.identity) {
     message.warning('请选择身份')
-    return
+    return false
   }
-  if (!form.site.length) {
+  if (!form.siteId && !isSuperAdmin.value) {
     message.warning('请选择站点')
-    return
+    return false
   }
   const common = {
     name: form.name,
     phone: form.phone,
     unitName: form.unitName,
-    site: form.site.join(','),
+    siteId: isSuperAdmin.value ? 0 : form.siteId,
+    site: isSuperAdmin.value ? '' : (siteOptions.value.find((s) => s.value === form.siteId)?.label || ''),
     identity: form.identity,
     sign: form.sign,
     status: form.status ? 1 : 0
@@ -273,31 +284,44 @@ async function save() {
     if (!editingId.value) {
       if (!form.password) {
         message.warning('请填写密码')
-        return
+        return false
       }
       if (form.password !== form.password2) {
         message.warning('两次输入的密码不一致')
-        return
+        return false
       }
-      await request.post('/system/user/add', {
+      const data = await request.post('/system/user/add', {
         account: form.account,
         password: form.password,
         ...common
       })
-      message.success('新增账号成功')
-    } else {
-      const payload = { id: editingId.value, ...common }
-      if (form.password) payload.password = form.password
-      await request.post('/system/user/update', payload)
-      message.success('修改成功')
+      const newId = data && data.id ? data.id : null
+      if (newId) {
+        editingId.value = newId
+        // 新增成功后清空密码，避免再提交 update 时重复改密
+        form.password = ''
+        form.password2 = ''
+      }
+      return 'add'
     }
-    showModal.value = false
-    await load()
+    const payload = { id: editingId.value, ...common }
+    if (form.password) payload.password = form.password
+    await request.post('/system/user/update', payload)
+    return 'update'
   } catch (e) {
     notifyError(message, e, '保存失败')
+    return false
   } finally {
     saving.value = false
   }
+}
+
+async function save() {
+  const r = await persist()
+  if (!r) return
+  message.success(r === 'add' ? '新增账号成功' : '修改成功')
+  showModal.value = false
+  await load()
 }
 
 async function removeRow(row) {
@@ -322,10 +346,14 @@ const signPreviewUrl = computed(() =>
   form.sign ? API_BASE + '/' + String(form.sign).replace(/^\/+/, '') : ''
 )
 
-function openSignModal() {
+async function openSignModal() {
+  // 签名二维码绑定已保存账号的 id；新增尚未保存时，先自动保存拿到 id 再扫码。
   if (!editingId.value) {
-    message.warning('请先保存账号后再进行手机扫码签名')
-    return
+    const r = await persist()
+    if (!r) return   // 校验未通过或保存失败，persist 已给出提示
+    message.info('账号已自动保存，请扫码完成签名')
+    isNew.value = false   // 已落库：标题转「编辑系统账号」，隐藏密码框、锁定账号
+    await load()     // 列表同步出现新账号
   }
   signUrl.value = ''
   qrData.value = ''
@@ -446,18 +474,18 @@ onBeforeUnmount(stopSignPoll)
     <n-modal
       v-model:show="showModal"
       preset="card"
-      :title="editingId ? '编辑系统账号' : '新增系统账号'"
+      :title="isNew ? '新增系统账号' : '编辑系统账号'"
       style="width: 700px"
     >
       <n-form label-placement="left" label-width="90" size="small">
         <n-grid :cols="2" :x-gap="16">
           <n-form-item-gi label="账号" required>
-            <n-input v-model:value="form.account" :disabled="!!editingId" placeholder="请输入" />
+            <n-input v-model:value="form.account" :disabled="!isNew" placeholder="请输入" />
           </n-form-item-gi>
-          <n-form-item-gi v-if="!editingId" label="密码" required>
+          <n-form-item-gi v-if="isNew" label="密码" required>
             <n-input v-model:value="form.password" type="password" show-password-on="click" placeholder="请输入" />
           </n-form-item-gi>
-          <n-form-item-gi v-if="!editingId" label="重复密码" required>
+          <n-form-item-gi v-if="isNew" label="重复密码" required>
             <n-input v-model:value="form.password2" type="password" show-password-on="click" placeholder="请输入" />
           </n-form-item-gi>
           <n-form-item-gi label="姓名" required>
@@ -472,10 +500,11 @@ onBeforeUnmount(stopSignPoll)
           <n-form-item-gi label="身份" required>
             <n-select v-model:value="form.identity" placeholder="请选择" :options="IDENTITIES.map((v) => ({ label: v, value: v }))" />
           </n-form-item-gi>
-          <n-form-item-gi label="站点" required>
-            <n-checkbox-group v-model:value="form.site">
-              <n-checkbox v-for="s in siteOptions" :key="s" :value="s" :label="s" />
-            </n-checkbox-group>
+          <n-form-item-gi v-if="isSuperAdmin" label="站点">
+            <n-tag type="error" :bordered="false">全部站点（可查看所有站点数据）</n-tag>
+          </n-form-item-gi>
+          <n-form-item-gi v-else label="站点" required>
+            <n-select v-model:value="form.siteId" :options="siteOptions" placeholder="请选择站点" />
           </n-form-item-gi>
           <n-form-item-gi label="状态">
             <n-switch v-model:value="form.status" size="medium">

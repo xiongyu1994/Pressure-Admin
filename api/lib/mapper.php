@@ -109,6 +109,8 @@ function workorder_row($row)
         'rejectReason' => $row['reject_reason'],
         'inspector'    => $row['inspector'],
         'inspectorTime'=> $row['inspector_time'],
+        // 所属站点名：列表 SQL LEFT JOIN site 带出（site_name），用于超管的全站点页面
+        'siteName'     => isset($row['site_name']) ? (string) $row['site_name'] : '',
         'auditTime'    => $row['audit_time'] ?? null,
         'approveTime'  => $row['approve_time'] ?? null,
         'updateTime'   => $row['update_time'],
@@ -124,6 +126,11 @@ function workorder_row($row)
         $out['result'] = result_row($row);
     } elseif (isset($row['r_test_status']) && $row['r_test_status'] !== null) {
         $out['result'] = result_row($row);
+    }
+    // 公开入口（report/record/ledger）访问令牌：按工单 id + 站点签发，前端拼到报告链接上。
+    // 站点独立编号后不同站点可能有相同 order_code，必须按 id 精确定位，防止串站点。
+    if (function_exists('link_token_make') && (int) ($row['site_id'] ?? 0) > 0) {
+        $out['st'] = link_token_make('wo', (string) $out['id'], (int) $row['site_id']);
     }
     return $out;
 }
@@ -168,7 +175,7 @@ function result_row($row)
 /** 委托单行输出 */
 function commission_row($row)
 {
-    return [
+    $out = [
         'id'              => (int) $row['id'],
         'code'            => $row['code'],
         'custId'          => $row['cust_id'] ? (int) $row['cust_id'] : null,
@@ -195,6 +202,11 @@ function commission_row($row)
         'createBy'        => $row['create_by'],
         'createTime'      => $row['create_time'],
     ];
+    // 公开入口 commission_docx.php 访问令牌：按委托单 id + 站点签发
+    if (function_exists('link_token_make') && (int) ($row['site_id'] ?? 0) > 0) {
+        $out['st'] = link_token_make('co', (string) $out['id'], (int) $row['site_id']);
+    }
+    return $out;
 }
 
 /** 委托单详情：带安全阀清单 */

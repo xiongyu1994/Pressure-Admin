@@ -1,7 +1,9 @@
 import { defineStore } from 'pinia'
 import router, { asyncRoutes } from '@/router'
 
-function checkNode(node, permissions) {
+function checkNode(node, permissions, isSuperAdmin) {
+  // superOnly 页面：仅「超级管理员」身份可见（与权限无关，站点管理员即使持有 * 也看不到）
+  if (node.meta && node.meta.superOnly && !isSuperAdmin) return false
   if (!node.meta || !node.meta.permission) return true
   const perm = node.meta.permission
   if (permissions.includes('*')) return true
@@ -17,15 +19,15 @@ function checkNode(node, permissions) {
 }
 
 /** 递归过滤路由树：目录节点只有存在可见子节点时才保留 */
-export function filterRoutes(routes, permissions) {
+export function filterRoutes(routes, permissions, isSuperAdmin = false) {
   const res = []
   for (const route of routes) {
     if (route.children && route.children.length) {
-      const children = filterRoutes(route.children, permissions)
+      const children = filterRoutes(route.children, permissions, isSuperAdmin)
       if (children.length) {
         res.push({ ...route, children })
       }
-    } else if (checkNode(route, permissions)) {
+    } else if (checkNode(route, permissions, isSuperAdmin)) {
       res.push({ ...route })
     }
   }
@@ -51,8 +53,8 @@ export const usePermissionStore = defineStore('permission', {
     isGenerated: false
   }),
   actions: {
-    generateRoutes(permissions) {
-      const tree = filterRoutes(asyncRoutes, permissions)
+    generateRoutes(permissions, isSuperAdmin = false) {
+      const tree = filterRoutes(asyncRoutes, permissions, isSuperAdmin)
       this.menuRoutes = tree
       flattenLeafRoutes(tree).forEach((r) => {
         router.addRoute('Layout', { ...r })

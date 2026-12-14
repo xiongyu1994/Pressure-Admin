@@ -9,11 +9,12 @@ export const useRoleStore = defineStore('role', {
     loading: false
   }),
   actions: {
-    async fetchRoles() {
+    async fetchRoles(siteId) {
       if (this.loading) return
       this.loading = true
       try {
-        this.roles = await request.get('/system/role/list')
+        const params = siteId ? { siteId } : {}
+        this.roles = await request.get('/system/role/list', params)
         this.loaded = true
       } finally {
         this.loading = false

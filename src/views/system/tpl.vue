@@ -6,8 +6,12 @@ import { NButton, NSwitch, NSpace, NPopconfirm, NDescriptions, NDescriptionsItem
 import { Search as SearchIcon, Refresh as RefreshIcon, Add as AddIcon } from '@vicons/ionicons5'
 import request, { API_BASE } from '@/utils/request'
 import { hasPerm } from '@/utils/permission'
+import { useUserStore } from '@/store/user'
 
 const message = useMessage()
+const userStore = useUserStore()
+// 超级管理员（权限含 *）可跨站点管理模板；普通账号锁定在本站点
+const isSuperAdmin = () => (userStore.permissions || []).includes('*')
 
 /* ---------------- 状态 ---------------- */
 const loading = ref(false)
@@ -23,6 +27,7 @@ const TPL_TYPES = ['校验报告', '校验记录', '台账', '委托单', '收�
 
 async function loadSiteOptions() {
   try {
+    // 站点管理接口本身已按站点隔离：普通账号只会拿到本站点，超管拿到全部
     const data = await request.get('/system/site/list', { page: 1, limit: 200 })
     siteOptions.value = (data.list || []).map((s) => ({ label: s.name, value: s.id }))
   } catch {}
@@ -151,7 +156,8 @@ const form = reactive({ id: null, siteId: null, type: null, name: '', status: tr
 
 function openAdd() {
   editingId.value = null
-  Object.assign(form, { id: null, siteId: null, type: null, name: '', status: true })
+  // 普通账号新增模板时默认锁定本站点
+  Object.assign(form, { id: null, siteId: isSuperAdmin() ? null : userStore.siteId, type: null, name: '', status: true })
   showModal.value = true
 }
 
@@ -234,7 +240,9 @@ onMounted(() => {
             v-model:value="filter.siteId"
             placeholder="请选择"
             clearable
+            filterable
             :options="siteOptions"
+            :disabled="!isSuperAdmin()"
             @update:value="search"
           />
         </n-form-item-gi>
@@ -243,6 +251,7 @@ onMounted(() => {
             v-model:value="filter.type"
             placeholder="请选择"
             clearable
+            filterable
             :options="TPL_TYPES.map((v) => ({ label: v, value: v }))"
             @update:value="search"
           />
@@ -340,7 +349,13 @@ onMounted(() => {
     <n-modal v-model:show="showModal" preset="card" :title="form.id ? '编辑模版' : '新增模版'" style="width: 520px">
       <n-form label-placement="left" label-width="90" size="small">
         <n-form-item label="站点" required>
-          <n-select v-model:value="form.siteId" placeholder="请选择" :options="siteOptions" />
+          <n-select
+            v-model:value="form.siteId"
+            placeholder="请选择"
+            :options="siteOptions"
+            :disabled="!isSuperAdmin()"
+          />
+          <span v-if="!isSuperAdmin()" class="site-hint">仅可在本站点下新增模板</span>
         </n-form-item>
         <n-form-item label="类型" required>
           <n-select v-model:value="form.type" placeholder="请选择" :options="TPL_TYPES.map((v) => ({ label: v, value: v }))" />
@@ -372,6 +387,11 @@ onMounted(() => {
 .search-btns {
   display: flex;
   gap: 10px;
+}
+
+.site-hint {
+  color: #999;
+  font-size: 12px;
 }
 
 .toolbar {
