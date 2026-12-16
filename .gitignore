@@ -17,6 +17,8 @@ dist-check-site/
 deploy/*
 !deploy/deploy.sh
 !deploy/backup.sh
+!deploy/inspection-backup.sh
+!deploy/backup.env.example
 !deploy/make-release.sh
 !deploy/nginx-inspection.conf
 !deploy/nginx-client.conf
@@ -32,3 +34,4 @@ deploy/fonts/*.ttf
 !deploy/WINDOWS部署清单.md
 # 真实连接配置（含密码）绝不入库
 deploy/sync-db.env
+deploy/backup.env

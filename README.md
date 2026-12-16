@@ -117,3 +117,56 @@ npm run dev
 - **Linux**：参考 `deploy/deploy.sh`、`deploy/nginx-inspection.conf`、`deploy/php-fpm-inspection.conf.example`，配套 `backup.sh`、`sync-db.sh`。
 - **Windows Server**：参考 `deploy/WINDOWS部署清单.md`（phpstudy + Word/WPS COM 转 PDF 的完整步骤）。
 - 部署前请修改 `api/config.php` 中数据库账号密码，并通过环境变量覆盖 `INSPECTION_BREATH_UPLOAD_KEY` 等敏感配置。
+
+## 备份与恢复（报告留存两年）
+
+`deploy/inspection-backup.sh` 是面向长期留存的备份脚本，与旧的全量 `backup.sh` 并存：
+
+- **数据库**：每日 dump 保留 30 天，每月固化一份快照保留 26 个月。
+- **报告文件**：校验报告按 `YYYYMM` 月份目录归档、呼吸阀报告按站点目录归档，每月一份、保留 26 个月（≥ 两年）；当月未归档的报告另做每日临时快照（默认 2 天，可通过 `KEEP_DAILY_SNAP` 调整）。
+- 报告源文件**只备份、不删除**；归档包按月份幂等生成，重复执行不会重复打包。
+- 脚本内置磁盘空间护栏：可用空间低于 `MIN_FREE_GB`（默认 20GB）时中止备份，避免备份本身把磁盘写满。
+
+### 容量规划（重要）
+
+按 2 年 23GB 估算约 **1GB/月**。注意磁盘上的真实占用是"两份"：
+
+| 占用来源 | 增长方式 | 稳态大小（2 年后） |
+|---|---|---|
+| 报告源文件 `uploads/report/` | 永久增长，不删除 | 23GB 并持续每月 +1GB |
+| 月度归档 + 临时快照 `BACKUP_ROOT/` | 26 个月封顶 | 约 26–32GB |
+
+合计约 50GB，因此系统盘（常见 50GB）会在两年左右满盘。三种应对：
+
+1. **首选：挂独立数据盘**。把 `REPORT_DIR` 与 `BACKUP_ROOT` 指向独立盘（建议 ≥ 200GB）。1GB/月下 200GB 可用十余年，且无需改代码。
+2. **收紧灾备副本**：源文件本身已永久留存、满足"至少两年"，月度归档只是灾备。把 `KEEP_MONTHLY` 从 26 调到 12–13，备份占用直接减半；`KEEP_DAILY_SNAP` 保持 2 即可。
+3. **冷热分层（长期）**：超过 12 个月的归档包转存对象存储（COS 深度归档约 ¥0.01/GB/月），本地只留近一年；需要恢复时按月份 tar 包取回。此方案需配合报告接口从归档读取旧报告。
+
+磁盘用量可在任意时刻检查：
+
+```bash
+df -h "$BACKUP_ROOT" "$REPORT_DIR"
+du -sh "$BACKUP_ROOT"/* "$REPORT_DIR"/* 2>/dev/null
+```
+
+使用步骤：
+
+```bash
+# 1. 配置（含数据库密码，backup.env 已被 .gitignore 忽略）
+cp deploy/backup.env.example deploy/backup.env
+vim deploy/backup.env          # 改 API_DIR / REPORT_DIR / BACKUP_ROOT / 数据库账号
+
+# 2. 演练（只打印不落盘，确认路径和逻辑）
+bash deploy/inspection-backup.sh --dry-run
+
+# 3. 正式执行一次
+bash deploy/inspection-backup.sh
+
+# 4. 加入定时任务（每天 02:10）
+crontab -e
+# 10 2 * * * /bin/bash /var/www/inspection-api/deploy/inspection-backup.sh >> /var/log/inspection-backup.log 2>&1
+```
+
+`BACKUP_ROOT` 建议挂独立数据盘，避免报告备份撑满 50G 系统盘。恢复时：
+- 数据库：`gunzip -c db/monthly/db_YYYYMM.sql.gz | mysql -u用户 -p 数据库名`
+- 报告：从 `reports/monthly/report_YYYYMM.tar.gz` 解压对应月份目录回 `uploads/report/`。
