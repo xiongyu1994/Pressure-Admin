@@ -178,7 +178,7 @@ const columns = [
   { title: '使用单位', key: 'custName', ellipsis: { tooltip: true } },
   ...(isSuper.value ? [{ title: '站点', key: 'siteName', width: 160, ellipsis: { tooltip: true } }] : []),
   { title: '提交人', key: 'createBy', width: 110 },
-  { title: '提交时间', key: 'createTime', width: 170 },
+  { title: '提交时间', key: 'createTime', width: 170, render: (row) => (row.createTime || '').slice(0, 10) },
   {
     title: '二维码', key: 'qrcode', align: 'center',
     render: (row) => h('img', {
@@ -204,8 +204,34 @@ const columns = [
 
 <template>
   <div class="breath-demo">
-    <!-- 提交表单 -->
+    <!-- 提交记录 -->
     <div class="page-card">
+      <div class="card-head"><h3>提交记录</h3><span class="sub">共 {{ total }} 条</span></div>
+      <div class="toolbar">
+        <n-input v-model:value="filter.keyword" placeholder="报告编号 / 使用单位" clearable style="width: 220px" @keyup.enter="search" />
+        <n-select
+          v-if="isSuper"
+          v-model:value="filter.siteId"
+          :options="siteOptions"
+          placeholder="全部站点"
+          clearable
+          style="width: 180px"
+        />
+        <n-button type="primary" secondary @click="search"><template #icon><n-icon :component="SearchIcon" /></template>查询</n-button>
+        <n-button @click="resetSearch"><template #icon><n-icon :component="RefreshIcon" /></template>重置</n-button>
+      </div>
+      <n-data-table
+        :columns="columns"
+        :data="list"
+        :loading="loading"
+        :bordered="false"
+        :scroll-x="1100"
+        :pagination="pagination"
+      />
+    </div>
+
+    <!-- 提交表单 -->
+    <div class="page-card" style="margin-top: 16px">
       <div class="card-head">
         <h3>呼吸阀调校报告 · 提交表单</h3>
         <span class="sub">按模板 23 个字段填写，提交后自动生成 Word 报告</span>
@@ -259,32 +285,6 @@ const columns = [
           <n-button type="primary" :loading="saving" @click="submit">提交并生成报告</n-button>
         </div>
       </n-spin>
-    </div>
-
-    <!-- 提交记录 -->
-    <div class="page-card" style="margin-top: 16px">
-      <div class="card-head"><h3>提交记录</h3><span class="sub">共 {{ total }} 条</span></div>
-      <div class="toolbar">
-        <n-input v-model:value="filter.keyword" placeholder="报告编号 / 使用单位" clearable style="width: 220px" @keyup.enter="search" />
-        <n-select
-          v-if="isSuper"
-          v-model:value="filter.siteId"
-          :options="siteOptions"
-          placeholder="全部站点"
-          clearable
-          style="width: 180px"
-        />
-        <n-button type="primary" secondary @click="search"><template #icon><n-icon :component="SearchIcon" /></template>查询</n-button>
-        <n-button @click="resetSearch"><template #icon><n-icon :component="RefreshIcon" /></template>重置</n-button>
-      </div>
-      <n-data-table
-        :columns="columns"
-        :data="list"
-        :loading="loading"
-        :bordered="false"
-        :scroll-x="1100"
-        :pagination="pagination"
-      />
     </div>
   </div>
 </template>
