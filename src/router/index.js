@@ -187,12 +187,13 @@ export const asyncRoutes = [
         component: () => import('@/views/workorder/allSite.vue'),
         meta: {
           title: '全站点已完成',
-          permission: 'workorder:all',
+          /** 独立于「已完成」的权限标识，避免权限树 key 重复导致勾选联动 */
+          permission: 'workorder:allSite',
           /** superOnly：仅「超级管理员」身份可见（permission store 与路由守卫双重校验） */
           superOnly: true,
           buttons: [
-            { perm: 'workorder:all:print', label: '打印报告 / 记录 / 台账' },
-            { perm: 'workorder:all:export', label: '导出打标记录' }
+            { perm: 'workorder:allSite:print', label: '打印报告 / 记录 / 台账' },
+            { perm: 'workorder:allSite:export', label: '导出打标记录' }
           ]
         }
       }

@@ -25,15 +25,19 @@ require_once __DIR__ . '/lib/breath_valve_docx.php';
 require_once __DIR__ . '/lib/phpqrcode.php';
 // Linux 云端用 LibreOffice 转 PDF；本地 Windows 副本可能没有该文件，转换走队列 worker
 if (is_file(__DIR__ . '/lib/office_to_pdf.php')) require_once __DIR__ . '/lib/office_to_pdf.php';
+require_once __DIR__ . '/lib/pdf_view.php';   // 手机端 HTML + PDF.js 逐页渲染预览
 
 // 与 B 端后台管理系统（index.html）完全一致：只用 SVG 矢量图标，
 // 标签页 16×16 尺寸下清晰；不再叠加 PNG，避免浏览器选中位图后缩小发糊/裁切。
 const FAVICON_LINKS = '<link rel="icon" type="image/svg+xml" href="favicon.svg">';
 
+/** 扫码/浏览器顶部标题（PDF 直链在微信里只能显示域名/IP，必须由 HTML 包装页的 <title> 提供） */
+const BREATH_PAGE_TITLE = '武汉翼华';
+
 function html_error($msg)
 {
     header('Content-Type: text/html; charset=utf-8');
-    echo '<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>呼吸阀报告</title>'
+    echo '<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>' . BREATH_PAGE_TITLE . '</title>'
         . FAVICON_LINKS
         . '<meta name="viewport" content="width=device-width,initial-scale=1">'
         . '<style>body{font-family:sans-serif;background:#f5f6f8;display:flex;justify-content:center;align-items:center;height:100vh;margin:0}'
@@ -159,8 +163,8 @@ function breath_generate_pdf($row, $pdfPath)
     return true;
 }
 
-/** 桌面浏览器预览：全屏 iframe 内嵌 PDF（同 C 端 output_pdf_frame）
- *  手机扫码不走这里——直接由微信内置 PDF 查看器打开 PDF 原件，自适应宽度且可翻页。
+/** 桌面浏览器 / iOS 预览：全屏 iframe 内嵌 PDF（同 C 端 output_pdf_frame）
+ *  Android 手机扫码不走这里——直接由微信内置 PDF 查看器打开 PDF 原件。
  */
 function breath_output_pdf_frame($pdfUrl)
 {
@@ -168,12 +172,12 @@ function breath_output_pdf_frame($pdfUrl)
     header('Cache-Control: no-store');
     echo '<!doctype html><html lang="zh"><head><meta charset="utf-8">'
         . '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        . '<title>呼吸阀调校报告</title>'
+        . '<title>' . BREATH_PAGE_TITLE . '</title>'
         . FAVICON_LINKS
-        . '<style>html,body{margin:0;padding:0;height:100%;background:#525659}'
-        . 'iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style>'
+        . '<style>html,body{margin:0;padding:0;height:100%;background:#525659;overflow:hidden}'
+        . 'iframe{position:fixed;inset:0;width:100%;height:100%;border:0;display:block}</style>'
         . '</head><body>'
-        . '<iframe src="' . htmlspecialchars($pdfUrl, ENT_QUOTES, 'UTF-8') . '" title="呼吸阀调校报告"></iframe>'
+        . '<iframe src="' . htmlspecialchars($pdfUrl, ENT_QUOTES, 'UTF-8') . '" title="' . BREATH_PAGE_TITLE . '"></iframe>'
         . '</body></html>';
     exit;
 }
@@ -264,21 +268,16 @@ if (isset($_GET['fmt']) && $_GET['fmt'] === 'pdf') {
     exit;
 }
 
-// 移动端 / fmt=pdf：直接输出 PDF，由微信内置 PDF 查看器自适应显示、可翻页
-// （与 C 端校验报告同一分流：iframe 内嵌 PDF 在手机上会显示不全、有横向滚动条）
-$mobile = preg_match('/Mobile|Android|iPhone|iPad/i', $_SERVER['HTTP_USER_AGENT'] ?? '');
-if (($mobile || (isset($_GET['fmt']) && $_GET['fmt'] === 'pdf')) && $pdfReady && is_file($pdfPath)) {
-    header('Content-Type: application/pdf');
-    header('Content-Disposition: inline; filename="breath_report_' . (int) $row['id'] . '.pdf"');
-    header('Content-Length: ' . filesize($pdfPath));
-    header('Cache-Control: no-store');
-    readfile($pdfPath);
-    exit;
+$pdfUrl = 'breath_report.php?id=' . (int) $row['id'] . '&st=' . urlencode($_GET['st']) . '&fmt=pdf';
+$mobile = (bool) preg_match('/Mobile|Android|iPhone|iPad/i', $_SERVER['HTTP_USER_AGENT'] ?? '');
+
+// 手机扫码（微信 / 支付宝）：HTML + PDF.js 逐页渲染，标题“武汉翼华”、图片按屏宽自适应
+if ($mobile && $pdfReady && is_file($pdfPath)) {
+    html_pdf_view(BREATH_PAGE_TITLE, $pdfUrl, $pdfUrl, FAVICON_LINKS, '呼吸阀调校报告');
 }
 
 // 桌面：打开报告原件（iframe 内嵌完整版式，保留模板表格与签名）
 if ($pdfReady && is_file($pdfPath)) {
-    $pdfUrl = 'breath_report.php?id=' . (int) $row['id'] . '&st=' . urlencode($_GET['st']) . '&fmt=pdf';
     breath_output_pdf_frame($pdfUrl);
 }
 

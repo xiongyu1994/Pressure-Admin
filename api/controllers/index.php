@@ -94,7 +94,7 @@ try {
         'workorder/submit'    => ['POST', true,  'api_workorder_submit',  'workorder:wait:submit'],
         'workorder/resubmit'  => ['POST', true,  'api_workorder_resubmit','workorder:reject:resubmit'],
         'workorder/submit_result' => ['POST', true, 'api_workorder_submit_result', 'workorder:inspection:result'],
-        'workorder/print'     => ['POST', true,  'api_workorder_print',   ['workorder:print:print', 'workorder:all:print']],
+        'workorder/print'     => ['POST', true,  'api_workorder_print',   ['workorder:print:print', 'workorder:all:print', 'workorder:allSite:print']],
         // 系统账号
         'system/user/list'    => ['GET',  true,  'api_sysuser_list',      'system:user'],
         'system/user/add'     => ['POST', true,  'api_sysuser_add',       'system:user:add'],

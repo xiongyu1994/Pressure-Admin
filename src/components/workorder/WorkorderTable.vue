@@ -290,12 +290,14 @@ function gateStore() {
 }
 const passLabel = computed(() => (props.status === 'approval' ? '审批通过' : '通过'))
 
-/** 打印 / 导出权限：待打印页与已完成页分别授权 */
+/** 打印 / 导出权限：待打印页与已完成页分别授权；全站点已完成页使用独立权限标识 */
 function printPerm() {
-  return props.status === 'done' ? 'workorder:all:print' : 'workorder:print:print'
+  if (props.status === 'done') return props.showSite ? 'workorder:allSite:print' : 'workorder:all:print'
+  return 'workorder:print:print'
 }
 function exportPerm() {
-  return props.status === 'done' ? 'workorder:all:export' : 'workorder:print:export'
+  if (props.status === 'done') return props.showSite ? 'workorder:allSite:export' : 'workorder:all:export'
+  return 'workorder:print:export'
 }
 
 function renderRowOps(row) {

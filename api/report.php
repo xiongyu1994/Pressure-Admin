@@ -25,6 +25,7 @@ require_once __DIR__ . '/lib/link_token.php';
 require __DIR__ . '/lib/phpqrcode.php';
 require_once __DIR__ . '/lib/docx_tpl.php';   // docx 模板填充共用工具（校验记录 record.php 也用）
 require_once __DIR__ . '/lib/office_to_pdf.php'; // Linux 云端 LibreOffice 转换；Windows 仍走原 worker
+require_once __DIR__ . '/lib/pdf_view.php';   // 手机端 HTML + PDF.js 逐页渲染预览
 
 /** php.exe 路径（worker/VBS 用）：Web 下 PHP_BINARY 通常是 php-cgi.exe，取同目录的 php.exe */
 if (!defined('PHP_CLI_PATH')) {
@@ -41,11 +42,14 @@ if (!defined('PHP_CLI_PATH')) {
 /** favicon 链接（与 B 端后台管理系统 index.html 完全一致：仅 SVG 矢量，标签页清晰） */
 const FAVICON_LINKS = '<link rel="icon" type="image/svg+xml" href="favicon.svg">';
 
+/** 扫码/浏览器顶部标题（微信、Safari 等对 PDF 直链只显示域名/IP，必须由 HTML 包装页的 <title> 提供） */
+const REPORT_PAGE_TITLE = '武汉翼华';
+
 /** HTML 错误页（扫码页给浏览器看，不用 JSON） */
 function html_error($msg)
 {
     header('Content-Type: text/html; charset=utf-8');
-    echo '<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>校验报告</title>'
+    echo '<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>' . REPORT_PAGE_TITLE . '</title>'
         . FAVICON_LINKS
         . '<meta name="viewport" content="width=device-width,initial-scale=1">'
         . '<style>body{font-family:sans-serif;background:#f5f6f8;display:flex;justify-content:center;align-items:center;height:100vh;margin:0}'
@@ -66,12 +70,12 @@ function output_pdf_frame($pdfUrl)
     header('Cache-Control: no-store');
     echo '<!doctype html><html lang="zh"><head><meta charset="utf-8">'
         . '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        . '<title>武汉翼华校验报告</title>'
+        . '<title>' . REPORT_PAGE_TITLE . '</title>'
         . FAVICON_LINKS
-        . '<style>html,body{margin:0;padding:0;height:100%;background:#525659}'
-        . 'iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style>'
+        . '<style>html,body{margin:0;padding:0;height:100%;background:#525659;overflow:hidden}'
+        . 'iframe{position:fixed;inset:0;width:100%;height:100%;border:0;display:block}</style>'
         . '</head><body>'
-        . '<iframe src="' . htmlspecialchars($pdfUrl) . '" title="武汉翼华校验报告"></iframe>'
+        . '<iframe src="' . htmlspecialchars($pdfUrl, ENT_QUOTES, 'UTF-8') . '" title="' . REPORT_PAGE_TITLE . '"></iframe>'
         . '</body></html>';
     exit;
 }
@@ -529,15 +533,22 @@ $pdfPath = report_pdf_path($code, $insTime, $siteId);
 @mkdir(dirname($pdfPath), 0777, true);
 
 /* ---------------- 在线预览分流 ----------------
- * 桌面浏览器：输出 HTML 包装页（favicon/标题与 B 端一致），iframe 内嵌 fmt=pdf；
- * 移动端扫码 / fmt=pdf：直接输出 PDF（部分安卓浏览器不支持 iframe 内嵌 PDF，保持原体验）。 */
-if ((!isset($_GET['fmt']) || $_GET['fmt'] !== 'pdf')
-    && !preg_match('/Mobile|Android|iPhone|iPad/i', $_SERVER['HTTP_USER_AGENT'] ?? '')) {
-    $frameUrl = 'report.php?code=' . urlencode($code);
-    $stReq = trim((string) ($_GET['st'] ?? ''));
-    if ($stReq !== '') $frameUrl .= '&st=' . urlencode($stReq);
-    $frameUrl .= '&fmt=pdf';
-    output_pdf_frame($frameUrl);
+ * 桌面浏览器：HTML 包装页 + iframe 内嵌 fmt=pdf（标题“武汉翼华”、favicon 与 B 端一致）；
+ * 手机扫码（微信 / 支付宝）：HTML 页面 + PDF.js 逐页渲染成自适应图片，标题同“武汉翼华”，无横向滚动；
+ * fmt=pdf：始终直出 PDF，供 iframe 和 PDF.js 作为数据源读取。 */
+$stReq = trim((string) ($_GET['st'] ?? ''));
+$pdfUrl = 'report.php?code=' . urlencode($code);
+if ($stReq !== '') $pdfUrl .= '&st=' . urlencode($stReq);
+$pdfUrl .= '&fmt=pdf';
+
+$isMobile = (bool) preg_match('/Mobile|Android|iPhone|iPad/i', $_SERVER['HTTP_USER_AGENT'] ?? '');
+if (!isset($_GET['fmt']) || $_GET['fmt'] !== 'pdf') {
+    if ($isMobile) {
+        // 微信、支付宝扫码都走这里：纯 HTML/JS，无客户端专有接口
+        html_pdf_view(REPORT_PAGE_TITLE, $pdfUrl, $pdfUrl, FAVICON_LINKS, '安全阀校验报告');
+    } else {
+        output_pdf_frame($pdfUrl);
+    }
     exit;
 }
 
