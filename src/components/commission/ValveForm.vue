@@ -91,6 +91,27 @@ function num(s) {
   return Number.isFinite(n) ? n : null
 }
 
+/** 出厂日期按「年月」处理：后端存 YYYY-MM（兼容历史 YYYY-MM-DD），回填取当月 1 号时间戳 */
+function parseManuMonth(v) {
+  const s = String(v ?? '').trim()
+  if (!s) return null
+  const m = /^(\d{4})-(\d{2})/.exec(s)
+  if (!m) return null
+  // 用本地时间构造，避免 UTC 解析造成月份偏移
+  const t = new Date(Number(m[1]), Number(m[2]) - 1, 1).getTime()
+  return Number.isFinite(t) ? t : null
+}
+
+/** 时间戳转 YYYY-MM（本地年月日，不用 toISOString，避免东八区减一天导致月份错位） */
+function formatManuMonth(ts) {
+  if (!ts && ts !== 0) return ''
+  const d = new Date(ts)
+  if (!Number.isFinite(d.getTime())) return ''
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  return `${y}-${m}`
+}
+
 /** 需要「只允许数字+小数点、固定两位小数」显示的字段 */
 const DECIMAL_KEYS = [
   'setPress', 'workingPress', 'designPress', 'tightnessPress',
@@ -144,7 +165,7 @@ function fill(v) {
     pressNominal: fmt2(v.pressNominal),
     pressClassRangeMin: fmt2(v.pressClassRangeMin),
     pressClassRangeMax: fmt2(v.pressClassRangeMax),
-    manuDate: v.manuDate ? new Date(v.manuDate).getTime() : null,
+    manuDate: parseManuMonth(v.manuDate),
     manuNo: v.manuNo || '',
     tightnessPress: fmt2(v.tightnessPress),
     pressCorrection: v.pressCorrection || '无',
@@ -195,7 +216,7 @@ function buildValve() {
     workingTemp: normalizeTemp(form.workingTemp),
     // 离线校验没有方法字段
     checkMethod: form.parity === '在线校验' ? form.checkMethod : null,
-    manuDate: form.manuDate ? new Date(form.manuDate).toISOString().slice(0, 10) : ''
+    manuDate: formatManuMonth(form.manuDate)
   }
 }
 
@@ -358,7 +379,7 @@ defineExpose({ init, reset: () => Object.assign(form, emptyForm()) })
         <n-input v-model:value="form.manuNo" placeholder="请输入" />
       </n-form-item-gi>
       <n-form-item-gi label="出厂日期">
-        <n-date-picker v-model:value="form.manuDate" type="date" style="width: 100%" />
+        <n-date-picker v-model:value="form.manuDate" type="month" format="yyyy-MM" style="width: 100%" />
       </n-form-item-gi>
       <n-form-item-gi label="背压修正">
         <n-input v-model:value="form.pressCorrection" />

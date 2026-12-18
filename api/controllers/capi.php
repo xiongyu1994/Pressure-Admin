@@ -270,7 +270,10 @@ function api_c_task_detail()
     ok($out);
 }
 
-/** POST /c/task/claim {id} 领取任务：wait → inspection，inspector 记为操作员姓名 */
+/** POST /c/task/claim {id} 开始整定：wait → inspection。
+ *  同一站点的校验员共享待办任务：谁先提交，报告签名就是谁的。
+ *  因此领取阶段不再把 inspector 写成领取人（inspector 只在提交结果时写实际提交人），
+ *  也不允许「他人已领取」把别的校验员挡在外面。 */
 function api_c_task_claim()
 {
     $cuser = current_cuser();
@@ -278,24 +281,20 @@ function api_c_task_claim()
     $id = (int) param('id', 0);
     if (!$id) err('缺少参数 id');
 
-    $row = q_one('SELECT id, status, inspector, order_code FROM workorder WHERE id = ? AND is_del = 0 AND site_id = ?', [$id, $sid]);
+    $row = q_one('SELECT id, status, order_code FROM workorder WHERE id = ? AND is_del = 0 AND site_id = ?', [$id, $sid]);
     if (!$row) err('任务不存在');
 
     if ($row['status'] === 'wait') {
         q_update('workorder', [
             'status'      => 'inspection',
-            'inspector'   => $cuser['name'],
             'update_time' => date('Y-m-d H:i:s'),
         ], 'id = ?', [$id]);
         ok(['orderCode' => $row['order_code'], 'status' => 'inspection']);
     }
 
-    // 已是检验中：本人重复领取视为幂等成功，他人领取则拒绝
+    // 已是检验中：同站点任何校验员都可以继续检测，不按领取人拦截
     if ($row['status'] === 'inspection') {
-        if ($row['inspector'] === '' || $row['inspector'] === $cuser['name']) {
-            ok(['orderCode' => $row['order_code'], 'status' => 'inspection']);
-        }
-        err('该任务已被 ' . $row['inspector'] . ' 领取');
+        ok(['orderCode' => $row['order_code'], 'status' => 'inspection']);
     }
 
     err('仅待检验状态的任务可以领取');
@@ -314,10 +313,7 @@ function api_c_task_reject()
     $row = q_one('SELECT id, status, inspector, order_code FROM workorder WHERE id = ? AND is_del = 0 AND site_id = ?', [$id, $sid]);
     if (!$row) err('任务不存在');
     if (!in_array($row['status'], ['wait', 'inspection'], true)) err('仅「待检验/检验中」状态的任务可以退回');
-    // 已被他人领取的任务不允许别人退回
-    if ($row['inspector'] !== '' && $row['inspector'] !== $cuser['name']) {
-        err('该任务由 ' . $row['inspector'] . ' 领取，无权退回');
-    }
+    // 同站点校验员共享未提交任务，任何一人都可以退回（仅提交后 inspector 才归提交人所有）
 
     q_update('workorder', [
         'status'        => 'rejected',
@@ -338,9 +334,7 @@ function api_c_task_result()
     $row = q_one('SELECT * FROM workorder WHERE id = ? AND is_del = 0 AND site_id = ?', [$id, $sid]);
     if (!$row) err('任务不存在');
     if ($row['status'] !== 'inspection') err('仅检验中的任务可以上传结果');
-    if ($row['inspector'] !== '' && $row['inspector'] !== $cuser['name']) {
-        err('该任务由 ' . $row['inspector'] . ' 领取，无权上传结果');
-    }
+    // 同站点校验员共享未提交任务，谁先提交就算谁的成果；inspector 在下方写成实际提交人。
 
     $in = input();
     $resultFields = [
@@ -374,6 +368,21 @@ function api_c_task_result()
 
     db()->beginTransaction();
     try {
+        // 先抢提交权：只有仍为 inspection 的任务能提交，先到先得。
+        // inspector / inspector_time 在这一刻才写实际提交人，报告与记录报告的校验员签名据此取图。
+        // 两人同时点存盘时，后到者受影响行数为 0，直接提示已被提交，避免覆盖前一人的结果与签名。
+        $now = date('Y-m-d H:i:s');
+        $won = q_update('workorder', [
+            'status'         => 'audit',
+            'inspector'      => $cuser['name'],
+            'inspector_time' => $now,
+            'update_time'    => $now,
+        ], 'id = ? AND status = ? AND is_del = 0 AND site_id = ?', [$id, 'inspection', $sid]);
+        if ($won < 1) {
+            db()->rollBack();
+            err('该任务已被其他校验员提交');
+        }
+
         $exists = q_scalar('SELECT id FROM workorder_result WHERE workorder_id = ?', [$id]);
         if ($exists) {
             unset($data['workorder_id']);
@@ -381,12 +390,6 @@ function api_c_task_result()
         } else {
             q_insert('workorder_result', $data);
         }
-        q_update('workorder', [
-            'status'         => 'audit',
-            'inspector'      => $cuser['name'],
-            'inspector_time' => date('Y-m-d H:i:s'),
-            'update_time'    => date('Y-m-d H:i:s'),
-        ], 'id = ?', [$id]);
         db()->commit();
     } catch (Exception $e) {
         db()->rollBack();
